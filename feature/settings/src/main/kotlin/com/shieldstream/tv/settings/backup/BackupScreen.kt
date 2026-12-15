@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +40,7 @@ import kotlinx.coroutines.delay
 fun BackupScreen(onDone: () -> Unit, viewModel: BackupViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val imported by viewModel.imported.collectAsStateWithLifecycle()
+    val partialImport by viewModel.partialImport.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val button = remember { FocusRequester() }
     DisposableEffect(Unit) {
@@ -51,10 +51,10 @@ fun BackupScreen(onDone: () -> Unit, viewModel: BackupViewModel = hiltViewModel(
         withFrameNanos { }
         runCatching { button.requestFocus() }
     }
-    // Tras importar, reiniciar para que toda la app lea lo nuevo y salte el setup si ya tiene claves.
+    // Tras importar (incluso si quedó a medias), reiniciar para que toda la app lea lo nuevo y salte el setup si ya tiene claves.
     LaunchedEffect(imported) {
         if (imported) {
-            delay(1_200)
+            delay(if (partialImport) 2_200 else 1_200)
             restartApp(context)
         }
     }
@@ -69,6 +69,7 @@ fun BackupScreen(onDone: () -> Unit, viewModel: BackupViewModel = hiltViewModel(
                 Text(
                     localizedStringResource(
                         when {
+                            partialImport -> StringsR.string.settings_backup_imported_partial
                             imported -> StringsR.string.settings_backup_imported
                             state is BackupUiState.Expired -> StringsR.string.settings_phone_config_expired
                             state is BackupUiState.Error -> StringsR.string.settings_phone_config_start_failed
@@ -76,7 +77,11 @@ fun BackupScreen(onDone: () -> Unit, viewModel: BackupViewModel = hiltViewModel(
                         },
                     ),
                     style = MaterialTheme.typography.titleLarge,
-                    color = if (imported) Color(0xFF46D369) else Color.White.copy(alpha = 0.75f),
+                    color = when {
+                        partialImport -> Color(0xFFFFB74D)
+                        imported -> Color(0xFF46D369)
+                        else -> Color.White.copy(alpha = 0.75f)
+                    },
                 )
                 (state as? BackupUiState.Ready)?.let { Text(it.connection.displayUrl, color = Color.White, fontSize = 24.sp) }
                 if (!imported) {
@@ -91,7 +96,7 @@ fun BackupScreen(onDone: () -> Unit, viewModel: BackupViewModel = hiltViewModel(
             }
             (state as? BackupUiState.Ready)?.let { ready ->
                 Box(
-                    Modifier.padding(start = 40.dp).width(280.dp).size(280.dp)
+                    Modifier.padding(start = 40.dp).size(280.dp)
                         .background(Color.White, RoundedCornerShape(14.dp)).padding(16.dp),
                 ) {
                     QrCode(ready.connection.url, Modifier.fillMaxSize())

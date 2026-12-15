@@ -289,7 +289,8 @@
     <string name="photo_page_error">No se pudo enviar. Inténtalo de nuevo.</string>
     <string name="settings_backup_title">Exportar e importar</string>
     <string name="settings_backup_card_body">Lleva tus ajustes y perfiles a otra tele o al PC.</string>
-    <string name="settings_backup_body">Escanea el QR con el móvil, o abre esta dirección en el PC, para descargar la copia o subir una.</string>
+    <string name="settings_backup_body">Escanea el QR con el móvil, o abre esta dirección en el PC, para descargar la copia o subir una. La sesión de Trakt no se incluye: vuelve a vincularla en cada tele.</string>
     <string name="settings_backup_imported">Importada. Reiniciando…</string>
+    <string name="settings_backup_imported_partial">Importación incompleta. Reiniciando para aplicar los cambios guardados…</string>
     <string name="settings_backup_have_one">Tengo una copia</string>
 </resources>

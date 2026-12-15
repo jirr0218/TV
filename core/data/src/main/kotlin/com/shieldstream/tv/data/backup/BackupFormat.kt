@@ -5,12 +5,12 @@ import com.shieldstream.tv.domain.BackupError
 import com.shieldstream.tv.domain.BackupException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.nio.ByteBuffer
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
+import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /*
@@ -137,16 +137,17 @@ data class TvProfile(
     val tracks: Map<String, String> = emptyMap(),
 )
 
-/** Leer y escribir el archivo: con contraseña, PBKDF2 + AES-GCM. */
+/** Leer y escribir el archivo: con contraseña, PBKDF2-HMAC-SHA256 + AES-GCM. */
 object BackupCodec {
     const val FORMAT = "bambi-config"
     const val VERSION = 1
     const val MIN_PASSWORD = 6
     private const val ITERATIONS = 210_000
     private const val MAX_ITERATIONS = 2_000_000
-    private const val MAX_CHARS = 20_000_000
+    private const val MAX_CHARS = 5 * 1024 * 1024
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
+    private val plainJson = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true; explicitNulls = false }
     private val safeId = Regex("[A-Za-z0-9_-]{1,64}")
 
     @Serializable
@@ -154,30 +155,30 @@ object BackupCodec {
         val format: String,
         val version: Int,
         val data: BackupData? = null,
-        val iterations: Int = 0,
+        val iterations: Int? = null,
         val salt: String? = null,
         val iv: String? = null,
         val payload: String? = null,
     )
 
-    /** [data] tiene que venir ya sin claves si [password] está vacía. */
+    /** [data] tiene que venir ya sin claves ni PIN si [password] está vacía. */
     fun encode(data: BackupData, password: String): String {
-        val envelope = if (password.isEmpty()) {
-            Envelope(FORMAT, VERSION, data = data)
+        return if (password.isEmpty()) {
+            plainJson.encodeToString(Envelope.serializer(), Envelope(FORMAT, VERSION, data = data))
         } else {
             if (password.length < MIN_PASSWORD) fail(BackupError.SHORT_PASSWORD)
             val salt = random(16)
             val iv = random(12)
             val bytes = cipher(Cipher.ENCRYPT_MODE, password, salt, iv, ITERATIONS)
-                .doFinal(json.encodeToString(BackupData.serializer(), data).toByteArray())
-            Envelope(FORMAT, VERSION, iterations = ITERATIONS, salt = base64(salt), iv = base64(iv), payload = base64(bytes))
+                .doFinal(json.encodeToString(BackupData.serializer(), data).toByteArray(Charsets.UTF_8))
+            val envelope = Envelope(FORMAT, VERSION, iterations = ITERATIONS, salt = base64(salt), iv = base64(iv), payload = base64(bytes))
+            json.encodeToString(Envelope.serializer(), envelope)
         }
-        return json.encodeToString(Envelope.serializer(), envelope)
     }
 
     fun decode(text: String, password: String): BackupData {
         if (text.length > MAX_CHARS) fail(BackupError.NOT_A_BACKUP)
-        val envelope = runCatching { json.decodeFromString(Envelope.serializer(), text.removePrefix("\uFEFF")) }.getOrNull()
+        val envelope = runCatching { json.decodeFromString(Envelope.serializer(), text.trimStart('\uFEFF', '\u200B', '\u0000', ' ', '\t', '\r', '\n')) }.getOrNull()
         if (envelope == null || envelope.format != FORMAT) fail(BackupError.NOT_A_BACKUP)
         if (envelope.version > VERSION) fail(BackupError.NEWER_VERSION)
         val data = envelope.data ?: decrypt(envelope, password)
@@ -188,14 +189,15 @@ object BackupCodec {
 
     private fun decrypt(envelope: Envelope, password: String): BackupData {
         if (password.isEmpty()) fail(BackupError.NEEDS_PASSWORD)
-        if (envelope.iterations !in 1..MAX_ITERATIONS) fail(BackupError.DAMAGED)
+        val iterations = envelope.iterations ?: 0
+        if (iterations !in 1..MAX_ITERATIONS) fail(BackupError.DAMAGED)
         return try {
             val salt = Base64.decode(envelope.salt!!, Base64.DEFAULT)
             val iv = Base64.decode(envelope.iv!!, Base64.DEFAULT)
             val payload = Base64.decode(envelope.payload!!, Base64.DEFAULT)
-            val plain = cipher(Cipher.DECRYPT_MODE, password, salt, iv, envelope.iterations)
+            val plain = cipher(Cipher.DECRYPT_MODE, password, salt, iv, iterations)
                 .doFinal(payload)
-            json.decodeFromString(BackupData.serializer(), String(plain))
+            json.decodeFromString(BackupData.serializer(), String(plain, Charsets.UTF_8))
         } catch (e: AEADBadTagException) {
             fail(BackupError.WRONG_PASSWORD)
         } catch (e: Exception) {
@@ -206,9 +208,36 @@ object BackupCodec {
     private fun fail(error: BackupError): Nothing = throw BackupException(error)
 
     private fun cipher(mode: Int, password: String, salt: ByteArray, iv: ByteArray, iterations: Int): Cipher {
-        val spec = PBEKeySpec(password.toCharArray(), salt, iterations, 256)
-        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        val key = pbkdf2HmacSha256(password.toByteArray(Charsets.UTF_8), salt, iterations, 32)
         return Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv)) }
+    }
+
+    /** PBKDF2-HMAC-SHA256 manual (RFC 8018): SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256") requiere API 26+, y minSdk es 21. */
+    private fun pbkdf2HmacSha256(password: ByteArray, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(password, "HmacSHA256"))
+        val hLen = mac.macLength
+        val blocks = (dkLen + hLen - 1) / hLen
+        val out = ByteArray(blocks * hLen)
+        val blockIndex = ByteBuffer.allocate(4)
+        for (i in 1..blocks) {
+            mac.reset()
+            mac.update(salt)
+            blockIndex.clear()
+            blockIndex.putInt(i)
+            mac.update(blockIndex.array())
+            var u = mac.doFinal()
+            System.arraycopy(u, 0, out, (i - 1) * hLen, hLen)
+            for (c in 2..iterations) {
+                mac.reset()
+                u = mac.doFinal(u)
+                val offset = (i - 1) * hLen
+                for (j in 0 until hLen) {
+                    out[offset + j] = (out[offset + j].toInt() xor u[j].toInt()).toByte()
+                }
+            }
+        }
+        return out.copyOf(dkLen)
     }
 
     private fun random(size: Int) = ByteArray(size).also { SecureRandom().nextBytes(it) }

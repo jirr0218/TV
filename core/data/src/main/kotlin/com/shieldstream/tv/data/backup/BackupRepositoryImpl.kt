@@ -11,10 +11,10 @@ import com.shieldstream.tv.domain.BackupError
 import com.shieldstream.tv.domain.BackupException
 import com.shieldstream.tv.domain.BackupRepository
 import com.shieldstream.tv.domain.DebridService
+import com.shieldstream.tv.domain.MyListEntry
 import com.shieldstream.tv.domain.ProfileRepository
 import com.shieldstream.tv.model.AppLanguage
 import com.shieldstream.tv.model.Lang
-import com.shieldstream.tv.domain.MyListEntry
 import com.shieldstream.tv.model.MediaType
 import com.shieldstream.tv.model.Profile
 import com.shieldstream.tv.model.ProfileTheme
@@ -79,11 +79,11 @@ class BackupRepositoryImpl @Inject constructor(
                     tokens.getSecret(name)?.takeIf { it.isNotBlank() }?.let { name to it }
                 }.toMap(),
             ),
-            profiles = profiles.profiles.value.map(::collectProfile),
+            profiles = profiles.profiles.value.map { collectProfile(it, withPin = withKeys) },
         )
     }
 
-    private fun collectProfile(p: Profile): BackupProfile {
+    private fun collectProfile(p: Profile, withPin: Boolean): BackupProfile {
         val myList = prefs(MyListRepositoryImpl.prefsNameFor(p.id)).all.mapNotNull { (key, value) ->
             val type = MediaType.entries.firstOrNull { it.name == key.substringBefore('_') } ?: return@mapNotNull null
             val id = key.substringAfter('_').takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -103,7 +103,8 @@ class BackupRepositoryImpl @Inject constructor(
                 avatar = p.avatar,
                 // Una foto subida a esta tele es un archivo suyo: en otro aparato no existe.
                 image = p.avatarImage?.takeIf(::isPortableImage),
-                pinHash = p.pinHash,
+                // En copias sin contraseña el archivo va en claro y un PIN de 4 dígitos se fuerza al instante.
+                pinHash = if (withPin) p.pinHash else null,
                 kids = p.kids,
                 theme = p.theme.name,
                 hiddenCategories = p.hiddenCategories,
@@ -155,7 +156,8 @@ class BackupRepositoryImpl @Inject constructor(
             .putStringSet("source_excluded_qualities", s.excludedQualities)
             .putStringSet("source_excluded_hdr_types", s.excludedHdr)
             .putStringSet("source_excluded_audio_codecs", s.excludedAudio)
-        tv?.strings?.filterKeys { it in STRING_PREFS }?.forEach { (k, v) -> editor.putString(k, v) }
+        // debrid_service solo se aplica si la copia trae clave de ese servicio (más abajo), para no dejar activo un debrid sin clave.
+        tv?.strings?.filterKeys { it in STRING_PREFS && it != "debrid_service" }?.forEach { (k, v) -> editor.putString(k, v) }
         tv?.booleans?.filterKeys { it in BOOLEAN_PREFS }?.forEach { (k, v) -> editor.putBoolean(k, v) }
         tv?.ints?.filterKeys { it in INT_PREFS }?.forEach { (k, v) -> editor.putInt(k, v) }
         tv?.sets?.filterKeys { it in SET_PREFS }?.forEach { (k, v) -> editor.putStringSet(k, v) }
@@ -172,7 +174,7 @@ class BackupRepositoryImpl @Inject constructor(
             editor.putString("debrid_service", debrid.name)
         }
         editor.commit()
-        tokens.setSecretsNow(secrets)
+        if (secrets.isNotEmpty()) tokens.setSecretsNow(secrets)
     }
 
     private fun applyProfile(entry: BackupProfile, settings: BackupSettings) {
@@ -184,7 +186,8 @@ class BackupRepositoryImpl @Inject constructor(
             name = info.name,
             avatar = info.avatar,
             avatarImage = info.image?.takeIf(::isPortableImage) ?: local?.avatarImage?.takeUnless(::isPortableImage),
-            pinHash = info.pinHash,
+            // Si la copia no trae PIN (p. ej. exportación sin contraseña), conservar el PIN que ya tenía este perfil.
+            pinHash = info.pinHash ?: local?.pinHash,
             kids = info.kids,
             theme = ProfileTheme.entries.firstOrNull { it.name == info.theme } ?: ProfileTheme.BAMBI,
             hiddenCategories = info.hiddenCategories,
@@ -197,6 +200,7 @@ class BackupRepositoryImpl @Inject constructor(
             matchContentFrameRate = tv?.matchContentFrameRate ?: base.matchContentFrameRate,
         )
         profiles.save(merged)
+        // ProfileRepository.save() persiste con apply(); un commit() vacío fuerza el volcado a disco antes de reiniciar.
         prefs("profiles").edit().commit()
 
         val myList = prefs(MyListRepositoryImpl.prefsNameFor(info.id))

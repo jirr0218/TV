@@ -289,7 +289,8 @@
     <string name="photo_page_error">Couldn\'t send it. Please try again.</string>
     <string name="settings_backup_title">Export and import</string>
     <string name="settings_backup_card_body">Take your settings and profiles to another TV or to your PC.</string>
-    <string name="settings_backup_body">Scan the QR with your phone, or open this address on your PC, to download a backup or upload one.</string>
+    <string name="settings_backup_body">Scan the QR with your phone, or open this address on your PC, to download a backup or upload one. Trakt sessions are not included: link Trakt again on each TV.</string>
     <string name="settings_backup_imported">Imported. Restarting…</string>
+    <string name="settings_backup_imported_partial">Import finished partially. Restarting to apply the changes saved so far…</string>
     <string name="settings_backup_have_one">I have a backup</string>
 </resources>

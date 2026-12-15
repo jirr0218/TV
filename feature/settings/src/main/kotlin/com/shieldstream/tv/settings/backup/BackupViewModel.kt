@@ -25,6 +25,7 @@ class BackupViewModel @Inject constructor(private val server: BackupServer) : Vi
     private val _uiState = MutableStateFlow<BackupUiState>(BackupUiState.Loading)
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
     val imported: StateFlow<Boolean> = server.imported
+    val partialImport: StateFlow<Boolean> = server.partialImport
     private var job: Job? = null
 
     fun start() {
