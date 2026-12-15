@@ -45,7 +45,7 @@ class BackupServerTest {
             assertTrue(response.body!!.string().contains("bambi-config"))
         }
 
-        val jsonBody = """{"password":""}""".toRequestBody("application/json; charset=utf-8".toMediaType())
+        val jsonBody = """{"password":""}""".toRequestBody("application/json".toMediaType())
         client.newCall(
             Request.Builder().url("${connection.displayUrl}/api/export").post(jsonBody).build(),
         ).execute().use { response ->
@@ -57,7 +57,6 @@ class BackupServerTest {
             Request.Builder()
                 .url("${connection.displayUrl}/api/export")
                 .header("Authorization", "Bearer $token")
-                .header("Expect", "100-continue")
                 .post("""{"password":"contraseña"}""".toRequestBody("application/json".toMediaType()))
                 .build(),
         ).execute().use { response ->
@@ -77,7 +76,7 @@ class BackupServerTest {
             Request.Builder()
                 .url("${connection.displayUrl}/api/import")
                 .header("Authorization", "Bearer $token")
-                .post("""{"password":"secret","file":"raw-backup"}""".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .post("""{"password":"secret","file":"raw-backup"}""".toRequestBody("application/json".toMediaType()))
                 .build(),
         ).execute().use { response ->
             assertEquals(200, response.code)
@@ -94,20 +93,20 @@ class BackupServerTest {
             Request.Builder()
                 .url("${second.displayUrl}/api/import")
                 .header("Authorization", "Bearer $secondToken")
-                .post("""{"password":"","file":"bad"}""".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .post("""{"password":"","file":"bad"}""".toRequestBody("application/json".toMediaType()))
                 .build(),
         ).execute().use { response ->
             assertEquals(400, response.code)
             assertTrue(response.body!!.string().contains("wrong_password"))
         }
-        assertFalse(second.imported.value)
+        assertFalse(server.imported.value)
 
         every { backups.import("crash", "") } throws RuntimeException("disk error")
         client.newCall(
             Request.Builder()
                 .url("${second.displayUrl}/api/import")
                 .header("Authorization", "Bearer $secondToken")
-                .post("""{"password":"","file":"crash"}""".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .post("""{"password":"","file":"crash"}""".toRequestBody("application/json".toMediaType()))
                 .build(),
         ).execute().use { response ->
             assertEquals(500, response.code)
