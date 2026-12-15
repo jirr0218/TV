@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bambi</title>
+<style>
+  body { margin: 0; background: #0e0f17; color: #fff; font: 16px system-ui, sans-serif; }
+  main { max-width: 440px; margin: 0 auto; padding: 20px; }
+  section { background: #1a1c27; border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  h2 { margin: 0 0 8px; font-size: 19px; }
+  p { color: #b4b6c2; margin: 0 0 12px; line-height: 1.4; }
+  input, button { box-sizing: border-box; width: 100%; font: inherit; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  input { background: #0e0f17; color: #fff; border: 1px solid #3a3d4d; }
+  button { background: #e50914; color: #fff; border: 0; font-weight: 600; }
+  button:disabled { opacity: .5; }
+  #message { min-height: 24px; text-align: center; }
+  #passwordBox[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <p id="message" role="status"></p>
+  <section>
+    <h2 data-t="export"></h2><p data-t="exportHint"></p>
+    <input type="password" id="exportPassword" data-p="password" autocomplete="new-password">
+    <input type="password" id="exportRepeat" data-p="repeat" autocomplete="new-password">
+    <button id="exportButton" data-t="download"></button>
+  </section>
+  <section>
+    <h2 data-t="import"></h2><p data-t="importHint"></p>
+    <input type="file" id="file" accept=".bambi">
+    <div id="passwordBox" hidden>
+      <input type="password" id="importPassword" data-p="importPassword">
+    </div>
+    <button id="importButton" data-t="upload"></button>
+  </section>
+</main>
+<script>
+const TEXTS = {
+  es: {
+    export: "Exportar", exportHint: "Con contraseña (mínimo 6 caracteres) incluye las claves y los addons. Sin contraseña, no.",
+    password: "Contraseña", repeat: "Repite la contraseña", download: "Descargar la copia",
+    import: "Importar", importHint: "Sustituye los ajustes y actualiza los perfiles que coincidan. No borra nada. La tele se reinicia al terminar.",
+    importPassword: "Contraseña de la copia (si la tiene)", upload: "Importar en la tele",
+    working: "Un momento…", downloaded: "Copia descargada.", done: "Importada. La tele se está reiniciando.",
+    doneNoKeys: "Importada sin claves (la copia no las llevaba). La tele se está reiniciando.",
+    mismatch: "Las contraseñas no coinciden.", nofile: "Elige un archivo.",
+    not_a_backup: "Este archivo no es una copia de Bambi.", newer_version: "La copia es de una versión más nueva: actualiza Bambi.",
+    needs_password: "La copia tiene contraseña: escríbela.", wrong_password: "La contraseña no es correcta.",
+    short_password: "La contraseña tiene que tener al menos 6 caracteres.", damaged: "La copia está dañada.",
+    too_many_profiles: "Serían más de 5 perfiles. Borra alguno en la tele y vuelve a probar.",
+    expired: "La conexión ha caducado. Vuelve a abrirla en la tele.", failed: "No se ha podido. Comprueba que la pantalla sigue abierta en la tele."
+  },
+  en: {
+    export: "Export", exportHint: "With a password (6 characters or more) it includes keys and addons. Without one, it does not.",
+    password: "Password", repeat: "Repeat the password", download: "Download backup",
+    import: "Import", importHint: "Replaces settings and updates matching profiles. Nothing is deleted. The TV restarts afterwards.",
+    importPassword: "Backup password (if any)", upload: "Import into the TV",
+    working: "One moment…", downloaded: "Backup downloaded.", done: "Imported. The TV is restarting.",
+    doneNoKeys: "Imported without keys (the backup had none). The TV is restarting.",
+    mismatch: "The passwords do not match.", nofile: "Choose a file.",
+    not_a_backup: "This file is not a Bambi backup.", newer_version: "The backup is from a newer version: update Bambi.",
+    needs_password: "This backup has a password: type it.", wrong_password: "Wrong password.",
+    short_password: "The password needs at least 6 characters.", damaged: "The backup is damaged.",
+    too_many_profiles: "That would be more than 5 profiles. Delete one on the TV and try again.",
+    expired: "The connection expired. Open it again on the TV.", failed: "It failed. Check the screen is still open on the TV."
+  }
+};
+const T = TEXTS[document.documentElement.lang] || TEXTS.es;
+const $ = id => document.getElementById(id);
+const token = location.hash.slice(1);
+document.querySelectorAll("[data-t]").forEach(e => e.textContent = T[e.dataset.t]);
+document.querySelectorAll("[data-p]").forEach(e => e.placeholder = T[e.dataset.p]);
+
+function say(key) { $("message").textContent = T[key] || T.failed; window.scrollTo(0, 0); }
+
+async function call(path, body) {
+  say("working");
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) throw new Error((await response.json()).error);
+  return response;
+}
+
+async function run(button, action) {
+  button.disabled = true;
+  try { await action(); } catch (e) { say(e.message); }
+  button.disabled = false;
+}
+
+function isEncryptedBackup(text) {
+  try {
+    const env = JSON.parse(text.replace(/^﻿/, ""));
+    return !!(env && env.format === "bambi-config" && !env.data && env.payload);
+  } catch (_) {
+    return false;
+  }
+}
+
+$("file").onchange = async () => {
+  $("importPassword").value = "";
+  const file = $("file").files[0];
+  if (!file) {
+    $("passwordBox").hidden = true;
+    return;
+  }
+  try {
+    const encrypted = isEncryptedBackup(await file.text());
+    $("passwordBox").hidden = !encrypted;
+    if (encrypted) $("importPassword").focus();
+  } catch (_) {
+    $("passwordBox").hidden = false;
+  }
+};
+
+$("exportButton").onclick = () => run($("exportButton"), async () => {
+  const password = $("exportPassword").value;
+  if (password !== $("exportRepeat").value) return say("mismatch");
+  const blob = await (await call("/api/export", { password })).blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "bambi-configuracion.bambi";
+  link.click();
+  say("downloaded");
+});
+
+$("importButton").onclick = () => run($("importButton"), async () => {
+  const file = $("file").files[0];
+  if (!file) return say("nofile");
+  const text = await file.text();
+  if (isEncryptedBackup(text)) {
+    $("passwordBox").hidden = false;
+  }
+  const response = await call("/api/import", { password: $("importPassword").value, file: text });
+  say((await response.json()).hasKeys ? "done" : "doneNoKeys");
+});
+</script>
+</body>
+</html>
