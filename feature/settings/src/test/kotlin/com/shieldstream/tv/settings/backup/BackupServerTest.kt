@@ -52,7 +52,8 @@ class BackupServerTest {
             assertEquals(401, response.code)
         }
 
-        every { backups.export("contraseña") } returns """{"format":"bambi-config","version":1}"""
+        val expectedPayload = """{"format":"bambi-config","version":1}"""
+        every { backups.export(any()) } returns expectedPayload
         client.newCall(
             Request.Builder()
                 .url("${connection.displayUrl}/api/export")
@@ -60,8 +61,9 @@ class BackupServerTest {
                 .post("""{"password":"contraseña"}""".toRequestBody("application/json".toMediaType()))
                 .build(),
         ).execute().use { response ->
-            assertEquals(200, response.code)
-            assertTrue(response.body!!.string().contains("bambi-config"))
+            val body = response.body?.string().orEmpty()
+            assertEquals("Expected 200 but got ${response.code} with body: $body", 200, response.code)
+            assertTrue(body.contains("bambi-config"))
         }
         verify(exactly = 1) { backups.export("contraseña") }
     }
