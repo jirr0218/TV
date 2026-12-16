@@ -88,7 +88,12 @@ class BackupServer @Inject constructor(
             if (session.method == Method.GET && session.uri == "/") return response(Response.Status.OK, "text/html; charset=utf-8", html)
             if (session.method != Method.POST) return error(Response.Status.NOT_FOUND, "not_found")
             val supplied = session.headers["authorization"]?.removePrefix("Bearer ").orEmpty().toByteArray()
-            if (!MessageDigest.isEqual(supplied, token.toByteArray())) return error(Response.Status.UNAUTHORIZED, "unauthorized")
+            if (!MessageDigest.isEqual(supplied, token.toByteArray())) {
+                // Consumir el cuerpo: si no, se queda en la conexión reutilizada y estropea la petición siguiente.
+                val pending = session.headers["content-length"]?.toLongOrNull() ?: 0L
+                if (pending in 1..MAX_BODY_BYTES) DataInputStream(session.inputStream).readFully(ByteArray(pending.toInt()))
+                return error(Response.Status.UNAUTHORIZED, "unauthorized")
+            }
             var writingImport = false
             return try {
                 val length = session.headers["content-length"]?.toLongOrNull()
