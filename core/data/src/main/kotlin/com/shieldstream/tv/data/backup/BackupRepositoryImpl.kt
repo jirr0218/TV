@@ -135,13 +135,35 @@ class BackupRepositoryImpl @Inject constructor(
 
     override fun import(text: String, password: String): Boolean {
         val data = BackupCodec.decode(text, password)
-        val current = profiles.profiles.value.map { it.id }.toSet()
+        val disposable = unusedDefaultProfile(data)
+        val current = profiles.profiles.value.map { it.id }.toSet() - setOfNotNull(disposable)
         if ((current + data.profiles.map { it.profile.id }).size > Profile.MAX) {
             throw BackupException(BackupError.TOO_MANY_PROFILES)
         }
         applySettings(data)
-        data.profiles.forEach { applyProfile(it, data.settings) }
+        data.profiles.forEachIndexed { index, entry ->
+            applyProfile(entry, data.settings)
+            // Tras el primero (no se puede borrar el único) y antes del resto (para que quepan los cinco).
+            if (index == 0 && disposable != null) profiles.delete(disposable)
+        }
+        if (disposable != null) {
+            profiles.profiles.value.firstOrNull { !it.kids }?.let { profiles.select(it.id) }
+            prefs("profiles").edit().commit()
+        }
         return data.hasKeys
+    }
+
+    /** El perfil «Principal» que crea una instalación nueva, si sigue sin usar y la copia no lo trae. */
+    private fun unusedDefaultProfile(data: BackupData): String? {
+        val only = profiles.profiles.value.singleOrNull() ?: return null
+        if (only.id != Profile.DEFAULT_ID || only.name !in DEFAULT_NAMES) return null
+        if (data.profiles.isEmpty() || data.profiles.any { it.profile.id == only.id }) return null
+        if (only.kids || only.pinHash != null || only.traktUser != null || only.avatarImage != null) return null
+        val tracking = prefs(EpisodeTrackingRepositoryImpl.prefsNameFor(only.id))
+        val used = prefs(MyListRepositoryImpl.prefsNameFor(only.id)).all.isNotEmpty() ||
+            prefs(WatchProgressRepositoryImpl.prefsNameFor(only.id)).all.isNotEmpty() ||
+            !tracking.getStringSet("followed", null).isNullOrEmpty()
+        return only.id.takeUnless { used }
     }
 
     // Todo con commit(): la app se reinicia a continuación y un apply() pendiente se perdería.
@@ -255,6 +277,8 @@ class BackupRepositoryImpl @Inject constructor(
     private fun color(name: String, fallback: SubtitleColor) = SubtitleColor.entries.firstOrNull { it.name == name } ?: fallback
 
     private companion object {
+        val DEFAULT_NAMES = setOf("Principal", "Main")
+
         // Ajustes que sí viajan entre teles. Los del aparato (rendimiento, búfer, fondos en alta) se quedan en cada una.
         val STRING_PREFS = setOf("catalog_provider", "preferred_quality", "video_fit", "debrid_service")
         val BOOLEAN_PREFS = setOf(

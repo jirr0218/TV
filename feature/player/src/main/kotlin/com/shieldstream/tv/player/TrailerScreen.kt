@@ -63,7 +63,6 @@ class TrailerActivity : Activity() {
             return
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setImmersive(window, true)
         web = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
             isFocusable = false
@@ -106,6 +105,8 @@ class TrailerActivity : Activity() {
                 addView(loading, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             },
         )
+        // Después de setContentView: antes no hay vista raíz y en Android 11+ window.insetsController revienta.
+        setImmersive(window, true)
         load()
     }
 
