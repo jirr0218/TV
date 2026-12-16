@@ -61,9 +61,8 @@ class BackupServerTest {
                 .post("""{"password":"contraseña"}""".toRequestBody("application/json".toMediaType()))
                 .build(),
         ).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            assertEquals("Expected 200 but got ${response.code} with body: $body", 200, response.code)
-            assertTrue(body.contains("bambi-config"))
+            assertEquals(200, response.code)
+            assertTrue(response.body!!.string().contains("bambi-config"))
         }
         verify(exactly = 1) { backups.export("contraseña") }
     }
@@ -118,3 +117,4 @@ class BackupServerTest {
         assertTrue(server.partialImport.value)
     }
 }
+```[cite: 500]
