@@ -24,7 +24,7 @@ object AppModule {
         AppVersion(
             name = BuildConfig.VERSION_NAME,
             isDebug = BuildConfig.DEBUG || BuildConfig.APPLICATION_ID.endsWith(".debug"),
-            updateRepo = "bosssbasssss-star/Bambi2.0",
+            updateRepo = "jirr0218/TV",
         )
 
     @Provides
