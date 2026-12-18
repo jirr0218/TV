@@ -59,23 +59,33 @@ class BambiBackup @Inject constructor(
             .put("secrets", JSONObject(tokens.exportSecrets()))
     }
 
-    /** Sustituye la configuración por la de [backup]. Hay que reiniciar la app después. */
+    /**
+     * Sustituye la configuración por la de [backup]. Hay que reiniciar la app después.
+     * Primero se lee y valida todo el archivo; solo si está entero se toca algo, para que un archivo dañado no deje
+     * la configuración a medias.
+     */
     fun import(backup: JSONObject) {
         require(backup.optInt("format") == FORMAT) { "Formato de copia desconocido" }
         val prefs = backup.getJSONObject("prefs")
+        val plan = prefs.keys().asSequence()
+            .filter(::isTransferable)
+            .associateWith { name ->
+                val values = prefs.getJSONObject(name)
+                values.keys().asSequence().map { key -> decode(key, values.getJSONObject(key)) }.toList()
+            }
+        val secrets = backup.getJSONObject("secrets")
+        val secretValues = secrets.keys().asSequence().associateWith { secrets.getString(it) }
+
         // Lo que no viene en la copia (de este aparato) se borra, para que quede igual que el de origen.
         for (name in prefNames()) {
-            if (!prefs.has(name)) context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+            if (name !in plan) context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
-        prefs.keys().forEach { name ->
-            if (!isTransferable(name)) return@forEach
-            val values = prefs.getJSONObject(name)
+        plan.forEach { (name, writes) ->
             val editor = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
-            values.keys().forEach { key -> decode(editor, key, values.getJSONObject(key)) }
+            writes.forEach { write -> write(editor) }
             editor.commit()
         }
-        val secrets = backup.getJSONObject("secrets")
-        tokens.importSecrets(secrets.keys().asSequence().associateWith { secrets.getString(it) })
+        tokens.importSecrets(secretValues)
     }
 
     private fun prefNames(): List<String> {
@@ -96,15 +106,18 @@ class BambiBackup @Inject constructor(
         else -> null
     }
 
-    private fun decode(editor: SharedPreferences.Editor, key: String, o: JSONObject) {
-        when (o.optString("t")) {
-            "s" -> editor.putString(key, o.getString("v"))
-            "b" -> editor.putBoolean(key, o.getBoolean("v"))
-            "i" -> editor.putInt(key, o.getInt("v"))
-            "l" -> editor.putLong(key, o.getLong("v"))
-            "f" -> editor.putFloat(key, o.getDouble("v").toFloat())
-            "ss" -> editor.putStringSet(key, o.getJSONArray("v").let { a -> (0 until a.length()).map(a::getString).toSet() })
-        }
+    /** Lo que hay que escribir en el editor, ya leído (si el valor está mal, falla al leerlo y no al escribir). */
+    private fun write(block: SharedPreferences.Editor.() -> Unit): (SharedPreferences.Editor) -> Unit = { editor -> editor.block() }
+
+    private fun decode(key: String, o: JSONObject): (SharedPreferences.Editor) -> Unit = when (o.optString("t")) {
+        "s" -> o.getString("v").let { v -> write { putString(key, v) } }
+        "b" -> o.getBoolean("v").let { v -> write { putBoolean(key, v) } }
+        "i" -> o.getInt("v").let { v -> write { putInt(key, v) } }
+        "l" -> o.getLong("v").let { v -> write { putLong(key, v) } }
+        "f" -> o.getDouble("v").toFloat().let { v -> write { putFloat(key, v) } }
+        "ss" -> o.getJSONArray("v").let { a -> (0 until a.length()).map(a::getString).toSet() }
+            .let { v -> write { putStringSet(key, v) } }
+        else -> write { }
     }
 
     companion object {

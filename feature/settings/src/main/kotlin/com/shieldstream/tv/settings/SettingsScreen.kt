@@ -376,7 +376,7 @@ private fun SettingsList(
                 )
             }
             item { SectionTitle(localizedStringResource(StringsR.string.settings_maintenance)) }
-            item { com.shieldstream.tv.settings.transfer.DeviceTransferCard() }
+            if (SHOW_DEVICE_TRANSFER) item { com.shieldstream.tv.settings.transfer.DeviceTransferCard() }
             item { com.shieldstream.tv.settings.transfer.ClearCacheCard() }
             item { SectionTitle(localizedStringResource(StringsR.string.settings_about)) }
             item { AboutCard() }

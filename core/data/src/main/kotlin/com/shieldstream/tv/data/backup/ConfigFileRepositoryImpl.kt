@@ -29,7 +29,7 @@ import javax.inject.Singleton
 
 /** Recoge la configuración de la tele en el formato común y aplica la de un archivo. */
 @Singleton
-class BackupRepositoryImpl @Inject constructor(
+class ConfigFileRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val profiles: ProfileRepository,
     private val tokens: TokenStore,

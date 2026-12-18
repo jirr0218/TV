@@ -16,6 +16,7 @@ import java.net.NetworkInterface
 import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,10 +82,10 @@ class DeviceTransfer @Inject constructor(
 
     private inner class SendServer(address: String, private val code: String) : NanoHTTPD(address, 0) {
         private val expiresAt = System.currentTimeMillis() + SESSION_MS
-        private var failures = 0
+        private val failures = AtomicInteger(0)
 
         override fun serve(session: IHTTPSession): Response {
-            if (System.currentTimeMillis() > expiresAt || failures >= MAX_FAILURES) {
+            if (System.currentTimeMillis() > expiresAt || failures.get() >= MAX_FAILURES) {
                 return newFixedLengthResponse(Response.Status.GONE, MIME_PLAINTEXT, "expired")
             }
             if (session.method != Method.GET || session.uri != "/backup") {
@@ -92,7 +93,7 @@ class DeviceTransfer @Inject constructor(
             }
             val supplied = session.headers[CODE_HEADER.lowercase()].orEmpty().toByteArray()
             if (!MessageDigest.isEqual(supplied, code.toByteArray())) {
-                failures++
+                failures.incrementAndGet()
                 return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "wrong code")
             }
             val sealed = backup.exportSealed(code)

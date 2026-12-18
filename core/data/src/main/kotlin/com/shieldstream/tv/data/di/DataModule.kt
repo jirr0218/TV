@@ -137,7 +137,7 @@ abstract class DataModule {
     @Binds
     @Singleton
     abstract fun bindConfigFileRepository(
-        impl: com.shieldstream.tv.data.backup.BackupRepositoryImpl,
+        impl: com.shieldstream.tv.data.backup.ConfigFileRepositoryImpl,
     ): com.shieldstream.tv.domain.ConfigFileRepository
 
 }

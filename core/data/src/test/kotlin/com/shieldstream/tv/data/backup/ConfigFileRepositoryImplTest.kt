@@ -17,11 +17,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class BackupRepositoryImplTest {
+class ConfigFileRepositoryImplTest {
     private lateinit var context: Context
     private lateinit var tokens: TokenStore
     private lateinit var profiles: ProfileRepositoryImpl
-    private lateinit var backups: BackupRepositoryImpl
+    private lateinit var backups: ConfigFileRepositoryImpl
 
     @Before
     fun setUp() {
@@ -31,7 +31,7 @@ class BackupRepositoryImplTest {
         val texts = mockk<Texts>()
         every { texts.get(any()) } returns "Principal"
         profiles = ProfileRepositoryImpl(context, ProfileDataCleaner(context, tokens), texts)
-        backups = BackupRepositoryImpl(context, profiles, tokens)
+        backups = ConfigFileRepositoryImpl(context, profiles, tokens)
     }
 
     private fun entry(id: String) =
