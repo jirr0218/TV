@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.shieldstream.tv.domain.BackupError
 import com.shieldstream.tv.domain.BackupException
-import com.shieldstream.tv.domain.BackupRepository
+import com.shieldstream.tv.domain.ConfigFileRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class BackupServerTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val backups = mockk<BackupRepository>()
+    private val backups = mockk<ConfigFileRepository>()
     private val server = BackupServer(context, backups)
     private val client = OkHttpClient()
 

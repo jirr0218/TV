@@ -3,7 +3,7 @@ package com.shieldstream.tv.settings.backup
 import android.content.Context
 import android.util.Base64
 import com.shieldstream.tv.domain.BackupException
-import com.shieldstream.tv.domain.BackupRepository
+import com.shieldstream.tv.domain.ConfigFileRepository
 import com.shieldstream.tv.model.Lang
 import dagger.hilt.android.qualifiers.ApplicationContext
 import fi.iki.elonen.NanoHTTPD
@@ -35,7 +35,7 @@ data class BackupConnection(val url: String, val displayUrl: String, val expires
  */
 class BackupServer @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val backups: BackupRepository,
+    private val backups: ConfigFileRepository,
 ) {
     private var server: LocalServer? = null
     private val _imported = MutableStateFlow(false)

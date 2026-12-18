@@ -1,26 +1,16 @@
 package com.shieldstream.tv.domain
 
-/** Por qué no se ha podido exportar o importar; [code] es lo que entiende la página del móvil. */
-enum class BackupError(val code: String) {
-    NOT_A_BACKUP("not_a_backup"),
-    NEWER_VERSION("newer_version"),
-    NEEDS_PASSWORD("needs_password"),
-    WRONG_PASSWORD("wrong_password"),
-    SHORT_PASSWORD("short_password"),
-    DAMAGED("damaged"),
-    TOO_MANY_PROFILES("too_many_profiles"),
-}
-
-class BackupException(val error: BackupError) : Exception(error.code)
-
-/** La configuración en un archivo, el mismo formato que Bambi para Windows. */
+/** Copia de la configuración para llevarla a otro dispositivo, y limpieza de cachés. */
 interface BackupRepository {
-    /** Con [password] vacía, sin claves ni addons. */
-    fun export(password: String): String
+    /** Configuración entera cifrada con [code]. */
+    fun exportSealed(code: String): ByteArray
 
-    /**
-     * Aplica el archivo (no borra perfiles, listas ni progreso) y devuelve si traía claves. Los repositorios abiertos no
-     * se enteran: hay que reiniciar la app después.
-     */
-    fun import(text: String, password: String): Boolean
+    /** Sustituye la configuración por la de [data] (cifrada con [code]). Falla si el código no es el bueno. */
+    fun importSealed(data: ByteArray, code: String)
+
+    /** Borra cachés (imágenes, subtítulos, Inicio guardado, actualizaciones descargadas). Devuelve los bytes liberados. */
+    fun clearCaches(): Long
+
+    /** Lo que ocupan ahora esas cachés. */
+    fun cacheSize(): Long
 }

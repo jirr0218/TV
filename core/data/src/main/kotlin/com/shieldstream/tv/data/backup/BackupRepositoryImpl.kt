@@ -9,7 +9,7 @@ import com.shieldstream.tv.data.security.TokenStore
 import com.shieldstream.tv.domain.ApiService
 import com.shieldstream.tv.domain.BackupError
 import com.shieldstream.tv.domain.BackupException
-import com.shieldstream.tv.domain.BackupRepository
+import com.shieldstream.tv.domain.ConfigFileRepository
 import com.shieldstream.tv.domain.DebridService
 import com.shieldstream.tv.domain.MyListEntry
 import com.shieldstream.tv.domain.ProfileRepository
@@ -33,7 +33,7 @@ class BackupRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val profiles: ProfileRepository,
     private val tokens: TokenStore,
-) : BackupRepository {
+) : ConfigFileRepository {
 
     private val settingsPrefs get() = prefs(AppLanguage.PREFS)
 
