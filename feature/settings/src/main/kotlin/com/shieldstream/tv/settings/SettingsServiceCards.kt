@@ -196,7 +196,7 @@ internal fun BackupCard(onClick: () -> Unit) {
                 Text(
                     localizedStringResource(StringsR.string.settings_backup_card_body),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Muted,
+                    color = SettingsMuted,
                 )
             }
             Text(
