@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.10] - Bambi (bosssbasssss-star)
+
+- **Actualizado con el original (1.0.9):** incluye lo último de grodri99: subtítulos por audio, OpenSubtitles, Trakt,
+  búsqueda por voz, catálogo infinito, tablet y táctil, entre otros.
+- **Exportar e importar:** copia de la configuración en un archivo `.bambi` compatible con Bambi para Windows. El PIN y
+  las claves solo se guardan si pones contraseña.
+- **Tráiler:** ya no se cierra la app al abrirlo y vuelve a verse a pantalla completa.
+- **Importación segura:** el archivo se valida entero antes de aplicarlo; si está dañado no se cambia nada.
+- **Traspaso por código:** «Llevar Bambi a otro dispositivo» queda oculto en Ajustes.
+- Las actualizaciones se buscan en este repositorio.
+
 ## [1.0.9] - Bambi
 
 - **Por años (#33):** nueva categoría con una fila por cada uno de los últimos años y luego por décadas.
