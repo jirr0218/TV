@@ -24,6 +24,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.shieldstream.tv.details.DetailsScreen
+import com.shieldstream.tv.details.CompanyScreen
 import com.shieldstream.tv.details.PersonScreen
 import com.shieldstream.tv.domain.EpisodeTarget
 import com.shieldstream.tv.domain.SelectedContentHolder
@@ -249,6 +250,7 @@ fun AppNavHost(
                 onBack = { if (entry.isVisible()) navController.popBackStack() },
                 onPlay = { if (entry.isVisible()) navController.navigate("player") },
                 onOpenPerson = { id -> if (entry.isVisible()) navController.navigate("person/$id") },
+                onOpenCompany = { id -> if (entry.isVisible()) navController.navigate("company/$id") },
                 onOpenTrailer = { keys -> if (entry.isVisible()) com.shieldstream.tv.player.TrailerActivity.start(context, keys) },
                 onOpenItem = { item ->
                     if (entry.isVisible()) {
@@ -265,6 +267,16 @@ fun AppNavHost(
         }
         composable("person/{id}") { entry ->
             PersonScreen(
+                onOpenItem = { item ->
+                    if (entry.isVisible()) {
+                        holder.selectItem(item)
+                        navController.navigate("details")
+                    }
+                },
+            )
+        }
+        composable("company/{id}") { entry ->
+            CompanyScreen(
                 onOpenItem = { item ->
                     if (entry.isVisible()) {
                         holder.selectItem(item)

@@ -73,6 +73,7 @@ import com.shieldstream.tv.ui.component.busy
 import com.shieldstream.tv.ui.component.DownloadIndicator
 import com.shieldstream.tv.strings.localizedCode
 import com.shieldstream.tv.model.HdrType
+import com.shieldstream.tv.model.Lang
 import com.shieldstream.tv.model.WatchProgress
 import com.shieldstream.tv.ui.component.AppIcons
 import com.shieldstream.tv.ui.component.ProvideMinimalScroll
@@ -81,6 +82,7 @@ import com.shieldstream.tv.ui.component.formatEpisodeDate
 import com.shieldstream.tv.ui.component.onBackKey
 
 internal val Green = Color(0xFF46D369)
+internal val ImdbYellow = Color(0xFFF5C518)
 
 internal val Grey = Color(0xFFB3B3B3)
 
@@ -109,6 +111,7 @@ fun DetailsScreen(
     onBack: () -> Unit,
     onPlay: () -> Unit,
     onOpenPerson: (Int) -> Unit = {},
+    onOpenCompany: (Int) -> Unit = {},
     onOpenItem: (com.shieldstream.tv.model.CatalogItem) -> Unit = {},
     onOpenTrailer: (List<String>) -> Unit = {},
     viewModel: DetailsViewModel = hiltViewModel(),
@@ -139,7 +142,7 @@ fun DetailsScreen(
                 color = Color.White,
                 modifier = Modifier.align(Alignment.Center),
             )
-            is DetailsUiState.Content -> DetailsContent(s, viewModel, onBack, onOpenPerson, onOpenItem, onOpenTrailer)
+            is DetailsUiState.Content -> DetailsContent(s, viewModel, onBack, onOpenPerson, onOpenCompany, onOpenItem, onOpenTrailer)
         }
     }
 }
@@ -150,6 +153,7 @@ private fun DetailsContent(
     viewModel: DetailsViewModel,
     onBack: () -> Unit,
     onOpenPerson: (Int) -> Unit,
+    onOpenCompany: (Int) -> Unit,
     onOpenItem: (com.shieldstream.tv.model.CatalogItem) -> Unit,
     onOpenTrailer: (List<String>) -> Unit,
 ) {
@@ -305,6 +309,10 @@ private fun DetailsContent(
                         if (state.isSeries) StringsR.string.details_crew_creator else StringsR.string.details_crew_director,
                     ),
                 )
+            }
+            if (state.details.facts.hasTable || state.details.originalTitle?.isNotBlank() == true) {
+                Spacer(Modifier.height(28.dp))
+                FactsSection(state.details, onOpenCompany = onOpenCompany, enabled = interactive)
             }
         }
         }
@@ -579,6 +587,14 @@ private fun InfoBlock(
 private fun MetaRow(details: CatalogDetails, state: DetailsUiState.Content) {
     val item = details.item
     Row(verticalAlignment = Alignment.CenterVertically) {
+        details.facts.imdbRating?.let {
+            Text(
+                text = "★ ${"%.1f".format(Lang.locale, it)}  IMDb",
+                color = ImdbYellow,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            )
+            Spacer(Modifier.width(14.dp))
+        }
         item.rating?.takeIf { it > 0f }?.let {
             Text(
                 text = localizedStringResource(StringsR.string.details_rating, (it * 10).toInt()),

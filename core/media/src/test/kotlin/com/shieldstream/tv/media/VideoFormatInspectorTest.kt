@@ -99,4 +99,24 @@ class VideoFormatInspectorTest {
         assertEquals(HdrType.HLG, info.hdrType)
         assertEquals(null, info.hardwareDecode)
     }
+
+    @Test
+    fun `cropped widescreen 1080p is not labelled 720p`() {
+        assertEquals("1080p", VideoFormatInspector.resolutionLabel(1920, 800))
+        assertEquals("1080p", VideoFormatInspector.resolutionLabel(1920, 1080))
+        assertEquals("1080p", VideoFormatInspector.resolutionLabel(1916, 960))
+    }
+
+    @Test
+    fun `real 720p and lower keep their label`() {
+        assertEquals("720p", VideoFormatInspector.resolutionLabel(1280, 720))
+        assertEquals("720p", VideoFormatInspector.resolutionLabel(1280, 536))
+        assertEquals("480p", VideoFormatInspector.resolutionLabel(854, 480))
+    }
+
+    @Test
+    fun `cropped 4K and 1440p are labelled by width`() {
+        assertEquals("4K", VideoFormatInspector.resolutionLabel(3840, 1600))
+        assertEquals("1440p", VideoFormatInspector.resolutionLabel(2560, 1080))
+    }
 }

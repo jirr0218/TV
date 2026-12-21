@@ -110,4 +110,6 @@
     <string name="player_rate_saving">Saving to Trakt…</string>
     <string name="player_rate_failed">Could not save. OK to retry</string>
     <string name="player_rate_saved">Saved to Trakt: %1$d/10</string>
+    <string name="player_slow_connection">Slow connection… still trying</string>
+    <string name="player_stalled_retrying">Playback stalled, retrying…</string>
 </resources>

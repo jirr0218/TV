@@ -40,11 +40,15 @@ object VideoFormatInspector {
         )
     }
 
-    private fun resolutionLabel(width: Int, height: Int): String? = when {
-        width >= 3800 || height >= 2000 -> "4K"
-        height >= 1440 -> "1440p"
-        height >= 1080 -> "1080p"
-        height >= 720 -> "720p"
+    /**
+     * La etiqueta sale de la anchura y no solo de la altura: un 1080p en pantalla panorámica (2,39:1) viene recortado
+     * a 1920×800 y por la altura solo se vería como 720p.
+     */
+    internal fun resolutionLabel(width: Int, height: Int): String? = when {
+        width >= 3500 || height >= 2000 -> "4K"
+        width >= 2400 || height >= 1440 -> "1440p"
+        width >= 1800 || height >= 1000 -> "1080p"
+        width >= 1200 || height >= 700 -> "720p"
         height > 0 -> "${height}p"
         else -> null
     }

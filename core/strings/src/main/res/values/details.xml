@@ -76,6 +76,7 @@
     <string name="details_directed_by">Directed by %1$s</string>
     <string name="details_created_by">Created by %1$s</string>
     <string name="details_random_episode">Random episode</string>
+    <string name="company_error">Couldn\'t load this company.</string>
     <string name="person_error">Couldn\'t load this person.</string>
     <string name="person_movies">Movies</string>
     <string name="person_shows">Series</string>
@@ -97,4 +98,15 @@
     <string name="details_trakt_lists_in">In %1$d</string>
     <string name="details_trakt_lists_saving">Saving to Trakt…</string>
     <string name="details_trakt_lists_failed">Trakt refused it; try again</string>
+    <string name="details_facts_title">Details</string>
+    <string name="details_fact_original_title">Original title</string>
+    <string name="details_fact_release">Release</string>
+    <string name="details_fact_countries">Country</string>
+    <string name="details_fact_languages">Languages</string>
+    <string name="details_fact_networks">Network</string>
+    <string name="details_fact_companies">Studios</string>
+    <string name="details_fact_producers">Producers</string>
+    <string name="details_fact_writers">Writers</string>
+    <string name="details_fact_budget">Budget</string>
+    <string name="details_fact_revenue">Revenue</string>
 </resources>

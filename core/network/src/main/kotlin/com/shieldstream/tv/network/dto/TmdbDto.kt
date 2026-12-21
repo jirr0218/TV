@@ -127,7 +127,21 @@ data class TmdbMovieDetailDto(
     val credits: TmdbCreditsDto? = null,
     val videos: TmdbVideosDto? = null,
     val belongs_to_collection: TmdbCollectionRefDto? = null,
+    val budget: Long = 0,
+    val revenue: Long = 0,
+    val production_companies: List<TmdbCompanyDto> = emptyList(),
+    val production_countries: List<TmdbCountryDto> = emptyList(),
+    val spoken_languages: List<TmdbSpokenLanguageDto> = emptyList(),
 )
+
+@Serializable
+data class TmdbCompanyDto(val id: Int = 0, val name: String = "", val logo_path: String? = null)
+
+@Serializable
+data class TmdbCountryDto(val iso_3166_1: String = "", val name: String = "")
+
+@Serializable
+data class TmdbSpokenLanguageDto(val iso_639_1: String = "", val name: String = "", val english_name: String = "")
 
 @Serializable
 data class TmdbSeasonSummaryDto(
@@ -162,6 +176,10 @@ data class TmdbTvDetailDto(
     val aggregate_credits: TmdbCreditsDto? = null,
     val videos: TmdbVideosDto? = null,
     val created_by: List<TmdbCrewDto> = emptyList(),
+    val production_companies: List<TmdbCompanyDto> = emptyList(),
+    val production_countries: List<TmdbCountryDto> = emptyList(),
+    val spoken_languages: List<TmdbSpokenLanguageDto> = emptyList(),
+    val networks: List<TmdbCompanyDto> = emptyList(),
 )
 
 @Serializable

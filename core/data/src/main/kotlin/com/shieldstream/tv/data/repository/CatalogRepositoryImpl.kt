@@ -14,6 +14,8 @@ import com.shieldstream.tv.domain.SettingsRepository
 import com.shieldstream.tv.model.CatalogDetails
 import com.shieldstream.tv.model.CollectionDetails
 import com.shieldstream.tv.model.CollectionRef
+import com.shieldstream.tv.model.CompanyDetails
+import com.shieldstream.tv.model.CompanyRef
 import com.shieldstream.tv.model.Person
 import com.shieldstream.tv.model.PersonDetails
 import com.shieldstream.tv.model.Trailers
@@ -35,11 +37,15 @@ import com.shieldstream.tv.data.security.TokenStore
 import com.shieldstream.tv.data.repository.streams.StreamSearch
 import com.shieldstream.tv.data.repository.streams.englishTitle
 import com.shieldstream.tv.network.dto.TmdbCastDto
+import com.shieldstream.tv.network.dto.TmdbCountryDto
+import com.shieldstream.tv.network.dto.TmdbSpokenLanguageDto
 import com.shieldstream.tv.network.dto.TmdbImagesDto
 import com.shieldstream.tv.network.dto.TmdbSearchResultDto
 import com.shieldstream.tv.network.dto.TmdbVideosDto
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import com.shieldstream.tv.model.DetailsFacts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +73,10 @@ class CatalogRepositoryImpl @Inject constructor(
     private val trakt: TraktClient? = null,
     /** Estreno en casa de las películas recientes (null en tests: solo se mira la fecha de cines). */
     private val releaseChecker: HomeReleaseChecker? = null,
+    /** Nota de IMDb de la ficha; null en tests. */
+    private val cinemeta: CinemetaClient? = null,
+    /** Cambio dólar → euro para el presupuesto de la ficha; null en tests. */
+    private val exchange: ExchangeRateClient? = null,
 ) : CatalogRepository {
 
     private val kids: Boolean get() = profiles.active.value.kids
@@ -408,7 +418,21 @@ class CatalogRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getDetails(item: CatalogItem): CatalogDetails {
+    override suspend fun getDetails(item: CatalogItem): CatalogDetails = coroutineScope {
+        val details = loadDetails(item)
+        // La nota de IMDb y el cambio a euros van aparte de TMDB, a la vez y sin retrasar la ficha si tardan: 2,5 s como mucho.
+        val imdb = async {
+            details.item.imdbId?.let { imdbId -> withTimeoutOrNull(EXTRAS_TIMEOUT_MS) { cinemeta?.imdbRating(item.type, imdbId) } }
+        }
+        val needsMoney = details.facts.budget != null || details.facts.revenue != null
+        val rate = async { if (needsMoney) withTimeoutOrNull(EXTRAS_TIMEOUT_MS) { exchange?.usdToEur() } else null }
+        val imdbRating = imdb.await()
+        val usdToEur = rate.await()
+        if (imdbRating == null && usdToEur == null) details
+        else details.copy(facts = details.facts.copy(imdbRating = imdbRating ?: details.facts.imdbRating, usdToEur = usdToEur))
+    }
+
+    private suspend fun loadDetails(item: CatalogItem): CatalogDetails {
         val id = item.id.toIntOrNull() ?: return CatalogDetails(item)
         return if (item.type == MediaType.TV) {
             val d = tmdb.tvDetails(id, key, append = "images,external_ids,translations,aggregate_credits,videos")
@@ -432,6 +456,13 @@ class CatalogRepositoryImpl @Inject constructor(
                 directors = d.created_by.map { Person(it.id, it.name, null, it.profile_path?.let(TmdbImages::profile)) },
                 trailerKey = d.videos.trailers().firstOrNull(),
                 trailerKeys = d.videos.trailers(),
+                facts = DetailsFacts(
+                    releaseDate = d.first_air_date?.takeIf { it.isNotBlank() },
+                    countries = d.production_countries.mapNotNull { countryName(it) },
+                    languages = d.spoken_languages.mapNotNull { languageName(it) },
+                    companies = d.production_companies.filter { it.id > 0 && it.name.isNotBlank() }.map { CompanyRef(it.id, it.name) }.take(MAX_COMPANIES),
+                    networks = d.networks.map { it.name }.filter { it.isNotBlank() }.take(MAX_FACTS),
+                ),
             )
         } else {
             val d = tmdb.movieDetails(id, key, append = "images,translations,credits,videos")
@@ -452,8 +483,50 @@ class CatalogRepositoryImpl @Inject constructor(
                 trailerKey = d.videos.trailers().firstOrNull(),
                 trailerKeys = d.videos.trailers(),
                 collection = d.belongs_to_collection?.takeIf { it.id > 0 }?.let { CollectionRef(it.id, it.name) },
+                facts = DetailsFacts(
+                    releaseDate = d.release_date?.takeIf { it.isNotBlank() },
+                    countries = d.production_countries.mapNotNull { countryName(it) },
+                    languages = d.spoken_languages.mapNotNull { languageName(it) },
+                    companies = d.production_companies.filter { it.id > 0 && it.name.isNotBlank() }.map { CompanyRef(it.id, it.name) }.take(MAX_COMPANIES),
+                    producers = d.credits?.crew.orEmpty().filter { it.job == "Producer" }.map { it.name }
+                        .filter { it.isNotBlank() }.distinct().take(MAX_FACTS),
+                    writers = d.credits?.crew.orEmpty().filter { it.job in WRITER_JOBS }.map { it.name }
+                        .filter { it.isNotBlank() }.distinct().take(MAX_FACTS),
+                    budget = d.budget.takeIf { it > 0 },
+                    revenue = d.revenue.takeIf { it > 0 },
+                ),
             )
         }
+    }
+
+    /** País en el idioma de la app («Estados Unidos»), a partir del código ISO; si no se conoce, el nombre de TMDB. */
+    private fun countryName(dto: TmdbCountryDto): String? {
+        val localized = if (dto.iso_3166_1.length == 2) java.util.Locale("", dto.iso_3166_1).getDisplayCountry(Lang.locale) else ""
+        return localized.takeIf { it.isNotBlank() && !it.equals(dto.iso_3166_1, ignoreCase = true) } ?: dto.name.takeIf { it.isNotBlank() }
+    }
+
+    /** Idioma en el idioma de la app («Inglés»), a partir del código ISO; si no se conoce, el nombre de TMDB. */
+    private fun languageName(dto: TmdbSpokenLanguageDto): String? {
+        val localized = if (dto.iso_639_1.isNotBlank()) {
+            java.util.Locale(dto.iso_639_1).getDisplayLanguage(Lang.locale).replaceFirstChar { it.titlecase(Lang.locale) }
+        } else ""
+        return localized.takeIf { it.isNotBlank() && !it.equals(dto.iso_639_1, ignoreCase = true) }
+            ?: dto.name.ifBlank { dto.english_name }.takeIf { it.isNotBlank() }
+    }
+
+    override suspend fun getCompany(id: Int): CompanyDetails = coroutineScope {
+        val info = async { tmdb.company(id, key) }
+        // En un perfil infantil solo salen títulos de animación, familiares o infantiles (el «|» de TMDB es «o»).
+        val movies = async { runCatching { tmdb.discoverMoviesByCompany(key, id, if (kids) "16|10751" else null).results }.getOrDefault(emptyList()) }
+        val shows = async { runCatching { tmdb.discoverTvByCompany(key, id, if (kids) "16|10751|10762" else null).results }.getOrDefault(emptyList()) }
+        val company = info.await()
+        CompanyDetails(
+            id = id,
+            name = company.name,
+            logoUrl = company.logo_path?.let(TmdbImages::companyLogo),
+            movies = movies.await().map { it.toCatalogItem() }.filter { it.posterUrl != null },
+            shows = shows.await().map { it.toCatalogItem() }.filter { it.posterUrl != null },
+        )
     }
 
     private fun List<TmdbCastDto>.toPeople(): List<Person> = sortedBy { it.order }
@@ -632,6 +705,10 @@ class CatalogRepositoryImpl @Inject constructor(
         val KIDS_GENRES = setOf(16, 10751, 10762)
         const val MAX_CAST = 20
         const val MAX_TRAILERS = 8
+        const val MAX_FACTS = 4
+        const val MAX_COMPANIES = 6
+        const val EXTRAS_TIMEOUT_MS = 2_500L
+        val WRITER_JOBS = setOf("Screenplay", "Writer", "Story", "Novel")
         const val MAX_PERSON_CREDITS = 40
     }
 }

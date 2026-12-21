@@ -15,6 +15,7 @@ internal object TmdbImages {
     fun backdrop(path: String) = "$ROOT/w1280$path"
     fun still(path: String) = "$ROOT/w300$path"
     fun profile(path: String) = "$ROOT/w185$path"
+    fun companyLogo(path: String) = "$ROOT/w300$path"
 
     fun logo(images: TmdbImagesDto?, languageCode: String): String? {
         val best = images?.logos.orEmpty()

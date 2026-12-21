@@ -45,6 +45,9 @@ interface CatalogRepository {
     /** Películas de una saga (colección de TMDB) por orden de estreno. */
     suspend fun getCollection(id: Int): com.shieldstream.tv.model.CollectionDetails
 
+    /** Una productora con sus películas y series más populares. */
+    suspend fun getCompany(id: Int): com.shieldstream.tv.model.CompanyDetails
+
     /** Ficha de un actor, director o creador con sus títulos más conocidos. */
     suspend fun getPerson(id: Int): com.shieldstream.tv.model.PersonDetails
 

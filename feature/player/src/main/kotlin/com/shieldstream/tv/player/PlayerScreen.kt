@@ -320,7 +320,7 @@ fun PlayerScreen(
                     true
                 } else false
                 Key.MediaPlayPause, Key.Spacebar -> {
-                    if (p.isPlaying) p.pause() else p.play()
+                    if (p.playWhenReady) p.pause() else p.play()
                     true
                 }
                 Key.MediaPlay -> { p.play(); true }
@@ -350,7 +350,7 @@ fun PlayerScreen(
         fun scrub(deltaMs: Long) {
             val duration = p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
             val from = scrubMs ?: run {
-                resumeAfterScrub = p.isPlaying
+                resumeAfterScrub = p.playWhenReady
                 p.pause()
                 p.currentPosition
             }
@@ -375,7 +375,7 @@ fun PlayerScreen(
         }
         return when (event.key) {
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar -> {
-                if (p.isPlaying) p.pause() else p.play()
+                if (p.playWhenReady) p.pause() else p.play()
                 showControls()
                 true
             }
@@ -441,7 +441,7 @@ fun PlayerScreen(
                         if (!controlsVisible || p == null) {
                             showControls()
                         } else {
-                            if (p.isPlaying) p.pause() else p.play()
+                            if (p.playWhenReady) p.pause() else p.play()
                             showControls()
                         }
                     },
@@ -610,6 +610,31 @@ fun PlayerScreen(
             RatingCard(ratingPrompt, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = pillBottom))
         }
 
+        if (state == PlayerUiState.Playing && playback.buffering && scrubMs == null) {
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                delay(SLOW_BUFFER_MS)
+                slow = true
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                CircularProgressIndicator(color = AppColors.Accent, modifier = Modifier.size(48.dp))
+                if (slow) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        localizedStringResource(StringsR.string.player_slow_connection),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
         when (val s = state) {
             is PlayerUiState.Resolving -> StatusOverlay(title = title, message = s.message, loading = true)
             is PlayerUiState.Error -> StatusOverlay(title = title, message = s.message, loading = false)
@@ -635,6 +660,7 @@ fun PlayerScreen(
 
 private const val NEXT_FILL_SECONDS = 10
 private const val SKIP_VISIBLE_MS = 10_000L
+private const val SLOW_BUFFER_MS = 8_000L
 
 @Composable
 private fun PlayerPill(text: String, icon: ImageVector, fill: Float?, modifier: Modifier = Modifier) {
@@ -665,6 +691,9 @@ private fun seekStepMs(repeatCount: Int): Long = when {
 @Stable
 private class PlaybackState {
     var isPlaying by mutableStateOf(false)
+    /** Lo que se quiere: en marcha aunque ahora espere datos (con poca red isPlaying es falso y no es una pausa). */
+    var playWhenReady by mutableStateOf(false)
+    var buffering by mutableStateOf(false)
     var positionMs by mutableLongStateOf(0L)
     var durationMs by mutableLongStateOf(0L)
     var bufferedMs by mutableLongStateOf(0L)
@@ -679,9 +708,18 @@ private fun rememberPlaybackState(player: ExoPlayer?): PlaybackState {
                 state.isPlaying = isPlaying
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                state.playWhenReady = playWhenReady
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                state.buffering = playbackState == Player.STATE_BUFFERING
+            }
         }
         player?.addListener(listener)
         state.isPlaying = player?.isPlaying == true
+        state.playWhenReady = player?.playWhenReady == true
+        state.buffering = player?.playbackState == Player.STATE_BUFFERING
         onDispose { player?.removeListener(listener) }
     }
     LaunchedEffect(player) {
@@ -745,8 +783,8 @@ private fun ControlsOverlay(
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = if (playback.isPlaying) AppIcons.Pause else AppIcons.Play,
-                    contentDescription = if (playback.isPlaying) localizedStringResource(StringsR.string.player_pause) else localizedStringResource(StringsR.string.player_play),
+                    imageVector = if (playback.playWhenReady) AppIcons.Pause else AppIcons.Play,
+                    contentDescription = if (playback.playWhenReady) localizedStringResource(StringsR.string.player_pause) else localizedStringResource(StringsR.string.player_play),
                     tint = Color.White,
                     modifier = Modifier.size(34.dp),
                 )

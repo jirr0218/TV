@@ -267,6 +267,8 @@ class PlayerViewModel @Inject constructor(
     private var resumePositionMs = 0L
 
     private var playbackRetries = 0
+    private var stallJob: Job? = null
+    private var stallRetries = 0
     private var rememberedTracksApplied = false
     private var castilianAudioChecked = false
     /** Con velocidad != 1x se fuerza PCM (sin passthrough) para que ExoPlayer pueda aplicarla. */
@@ -782,6 +784,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun saveProgress() {
+        // Al pasar al siguiente capítulo este ya se marcó como visto: guardar la posición de ahora lo desharía.
+        if (wentNext) return
         val key = progressKey ?: return
         val p = _player.value ?: return
         val duration = p.duration
@@ -836,6 +840,30 @@ class PlayerViewModel @Inject constructor(
             trace("player_prepared")
         }
         player.playWhenReady = !spanishOnly || sourceFailover.spanishChecked
+    }
+
+    /**
+     * Con poca red, tras avanzar o retroceder el vídeo puede quedarse esperando datos sin que llegue nada. Si lleva
+     * [STALL_MS] así (y la fuente ya se había visto antes), se reabre unos segundos antes del punto actual, hasta
+     * [MAX_STALL_RETRIES] veces seguidas; cada vez que vuelve a sonar se reinicia la cuenta.
+     */
+    private fun watchStall(player: ExoPlayer) {
+        stallJob?.cancel()
+        if (!sourceFailover.everPlayed) return // el arranque lo vigila el cambio de fuente
+        stallJob = viewModelScope.launch {
+            delay(STALL_MS)
+            if (!playbackVisible || _player.value !== player || player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) return@launch
+            val url = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: return@launch
+            if (stallRetries >= MAX_STALL_RETRIES) return@launch
+            stallRetries++
+            val from = (player.currentPosition - STALL_REWIND_MS).coerceAtLeast(0L)
+            Log.i("PlayerVM", "Parado esperando datos: se reabre en $from ms (intento $stallRetries)")
+            _notice.value = texts.get(StringsR.string.player_stalled_retrying)
+            resumePositionMs = from
+            player.release()
+            if (_player.value === player) _player.value = null
+            launchPlayer(url, from)
+        }
     }
 
     private fun launchPlayer(url: String, startPositionMs: Long) {
@@ -937,6 +965,9 @@ class PlayerViewModel @Inject constructor(
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_BUFFERING) {
                         diagnostics.onBuffering(player.currentPosition)
+                        watchStall(player)
+                    } else {
+                        stallJob?.cancel()
                     }
                     if (playbackState == Player.STATE_READY) {
                         diagnostics.onReady(player.currentPosition)
@@ -997,6 +1028,7 @@ class PlayerViewModel @Inject constructor(
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     if (isPlaying) {
                         playbackRetries = 0
+                        stallRetries = 0
                         sourceFailover.everPlayed = true
                     }
                     if (!isPlaying) saveProgress()
@@ -1093,6 +1125,7 @@ class PlayerViewModel @Inject constructor(
 
     override fun onCleared() {
         playbackVisible = false
+        stallJob?.cancel()
         sleepTimerControl.cancel()
         playerGeneration++
         playerCreationJob?.cancel()
@@ -1108,6 +1141,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     private companion object {
+        const val STALL_MS = 25_000L
+        const val STALL_REWIND_MS = 3_000L
+        const val MAX_STALL_RETRIES = 3
+
         /** Últimos minutos (si no hay créditos marcados) en los que sale la tarjeta de puntuar. */
         const val RATING_FALLBACK_MS = 4 * 60_000L
         const val DEFAULT_RATING = 8

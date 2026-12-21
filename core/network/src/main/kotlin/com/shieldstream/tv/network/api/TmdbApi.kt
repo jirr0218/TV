@@ -2,6 +2,7 @@ package com.shieldstream.tv.network.api
 
 import com.shieldstream.tv.model.Lang
 import com.shieldstream.tv.network.dto.TmdbCollectionDto
+import com.shieldstream.tv.network.dto.TmdbCompanyDto
 import com.shieldstream.tv.network.dto.TmdbExternalIdsDto
 import com.shieldstream.tv.network.dto.TmdbPersonDto
 import com.shieldstream.tv.network.dto.TmdbKeywordDto
@@ -154,6 +155,30 @@ interface TmdbApi {
         @Path("id") id: Int,
         @Query("api_key") key: String,
     ): TmdbCollectionDto
+
+    @GET("3/company/{id}")
+    suspend fun company(
+        @Path("id") id: Int,
+        @Query("api_key") key: String,
+    ): TmdbCompanyDto
+
+    @GET("3/discover/movie")
+    suspend fun discoverMoviesByCompany(
+        @Query("api_key") key: String,
+        @Query("with_companies") company: Int,
+        @Query("with_genres") genres: String? = null,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("page") page: Int = 1,
+    ): TmdbPaginated<TmdbMovieDto>
+
+    @GET("3/discover/tv")
+    suspend fun discoverTvByCompany(
+        @Query("api_key") key: String,
+        @Query("with_companies") company: Int,
+        @Query("with_genres") genres: String? = null,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("page") page: Int = 1,
+    ): TmdbPaginated<TmdbTvDto>
 
     @GET("3/person/{id}")
     suspend fun person(

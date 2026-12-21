@@ -76,6 +76,7 @@
     <string name="details_directed_by">Dirigida por %1$s</string>
     <string name="details_created_by">Creada por %1$s</string>
     <string name="details_random_episode">Episodio al azar</string>
+    <string name="company_error">No se ha podido cargar esta productora.</string>
     <string name="person_error">No se ha podido cargar esta persona.</string>
     <string name="person_movies">Películas</string>
     <string name="person_shows">Series</string>
@@ -97,4 +98,15 @@
     <string name="details_trakt_lists_in">En %1$d</string>
     <string name="details_trakt_lists_saving">Guardando en Trakt…</string>
     <string name="details_trakt_lists_failed">Trakt no lo aceptó; vuelve a probar</string>
+    <string name="details_facts_title">Datos</string>
+    <string name="details_fact_original_title">Título original</string>
+    <string name="details_fact_release">Estreno</string>
+    <string name="details_fact_countries">País</string>
+    <string name="details_fact_languages">Idiomas</string>
+    <string name="details_fact_networks">Cadena</string>
+    <string name="details_fact_companies">Productoras</string>
+    <string name="details_fact_producers">Productores</string>
+    <string name="details_fact_writers">Guion</string>
+    <string name="details_fact_budget">Presupuesto</string>
+    <string name="details_fact_revenue">Recaudación</string>
 </resources>

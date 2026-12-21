@@ -22,7 +22,36 @@ data class CatalogDetails(
     val trailerKeys: List<String> = emptyList(),
     /** Saga a la que pertenece la película, si TMDB la agrupa en una colección. */
     val collection: CollectionRef? = null,
+    /** Datos de la ficha técnica (estreno, productoras, presupuesto…) y la nota de IMDb. */
+    val facts: DetailsFacts = DetailsFacts(),
 )
+
+/** Todo lo que se enseña en «Datos» al final de la ficha; lo que no se sabe queda vacío o `null`. */
+data class DetailsFacts(
+    /** Nota de IMDb sobre 10. */
+    val imdbRating: Float? = null,
+    /** Estreno (películas) o primera emisión (series), yyyy-MM-dd. */
+    val releaseDate: String? = null,
+    val countries: List<String> = emptyList(),
+    val languages: List<String> = emptyList(),
+    /** Productoras con su id de TMDB, para abrir todo lo que han hecho. */
+    val companies: List<CompanyRef> = emptyList(),
+    val producers: List<String> = emptyList(),
+    val writers: List<String> = emptyList(),
+    /** Cadenas o plataformas (series). */
+    val networks: List<String> = emptyList(),
+    /** Presupuesto y recaudación en dólares, tal como los da TMDB. */
+    val budget: Long? = null,
+    val revenue: Long? = null,
+    /** Cuántos euros vale un dólar hoy; con él se enseñan en euros. `null` si no se pudo pedir. */
+    val usdToEur: Double? = null,
+) {
+    /** Hay algo que enseñar en el bloque «Datos» (la nota de IMDb sale aparte, junto al título). */
+    val hasTable: Boolean
+        get() = !releaseDate.isNullOrBlank() || countries.isNotEmpty() || languages.isNotEmpty() ||
+            companies.isNotEmpty() || producers.isNotEmpty() || writers.isNotEmpty() || networks.isNotEmpty() ||
+            budget != null || revenue != null
+}
 
 data class Person(
     val id: Int,
@@ -32,6 +61,17 @@ data class Person(
 )
 
 data class CollectionRef(val id: Int, val name: String)
+
+data class CompanyRef(val id: Int, val name: String)
+
+/** Ficha de una productora: sus películas y series más populares. */
+data class CompanyDetails(
+    val id: Int,
+    val name: String,
+    val logoUrl: String?,
+    val movies: List<CatalogItem>,
+    val shows: List<CatalogItem>,
+)
 
 data class CollectionDetails(
     val id: Int,

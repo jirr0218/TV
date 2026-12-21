@@ -110,4 +110,6 @@
     <string name="player_rate_saving">Guardando en Trakt…</string>
     <string name="player_rate_failed">No se pudo guardar. OK para reintentar</string>
     <string name="player_rate_saved">Guardado en Trakt: %1$d/10</string>
+    <string name="player_slow_connection">Conexión lenta… sigue intentándolo</string>
+    <string name="player_stalled_retrying">Se ha parado la reproducción, reintentando…</string>
 </resources>

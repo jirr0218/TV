@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.11] - Bambi
+
+- **Carga con poca red:** círculo de carga, pausa/play que responde y reintento si el vídeo se queda parado.
+- **Etiqueta de calidad:** los 1080p panorámicos ya no salen como 720p.
+- **Seguir viendo:** se guarda bien al pasar al siguiente capítulo.
+- **Ficha:** nota de IMDb, bloque «Datos» en español y en euros, y productoras que abren su pantalla.
+
 ## [1.0.10] - Bambi (bosssbasssss-star)
 
 - **Actualizado con el original (1.0.9):** incluye lo último de grodri99: subtítulos por audio, OpenSubtitles, Trakt,
