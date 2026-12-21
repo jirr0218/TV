@@ -34,15 +34,17 @@ import com.shieldstream.tv.model.Lang
 import com.shieldstream.tv.strings.R as StringsR
 import com.shieldstream.tv.strings.localizedStringResource
 import java.text.NumberFormat
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Locale
 
 /** Fecha «yyyy-MM-dd» escrita larga en el idioma de la app; si no se entiende, tal cual. */
 internal fun formatFactDate(date: String, locale: Locale): String =
-    runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)) }
-        .getOrDefault(date)
+    runCatching {
+        // java.time pide Android 8 (API 26) y la app llega a Android 5, así que se usa el formato clásico.
+        val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(date)!!
+        DateFormat.getDateInstance(DateFormat.LONG, locale).format(parsed)
+    }.getOrDefault(date)
 
 /**
  * Cantidad que TMDB da en dólares. Con el cambio del día ([usdToEur]) se enseña en euros, redondeada y con «≈» porque
