@@ -80,6 +80,26 @@ class ContinueWatchingTest {
         )
     }
 
+    @Test
+    fun `opening another episode for a few seconds keeps the one in progress`() {
+        val progress = mapOf(
+            WatchProgress.episodeKey("show", 1, 4) to progress(updatedAt = 100),
+            WatchProgress.episodeKey("show", 1, 7) to progress(positionMs = 5_000, updatedAt = 200),
+        )
+
+        assertEquals(listOf("tv:show:1:4"), ContinueWatching.entries(progress, HomeFilter.ALL).map { it.key })
+    }
+
+    @Test
+    fun `removing a nearly finished episode counts it as watched`() {
+        val key = WatchProgress.episodeKey("1", 1, 2)
+        val movie = WatchProgress.movieKey("1")
+
+        assertEquals(key, ContinueWatching.finishedKeyOnRemoval(mapOf(key to progress(3_200_000)), MediaType.TV, "1"))
+        assertEquals(null, ContinueWatching.finishedKeyOnRemoval(mapOf(key to progress(1_000_000)), MediaType.TV, "1"))
+        assertEquals(null, ContinueWatching.finishedKeyOnRemoval(mapOf(movie to progress(3_200_000)), MediaType.MOVIE, "1"))
+    }
+
     private val ContinueEntry.key: String
         get() = when (type) {
             MediaType.TV -> WatchProgress.episodeKey(id, season!!, episode!!)

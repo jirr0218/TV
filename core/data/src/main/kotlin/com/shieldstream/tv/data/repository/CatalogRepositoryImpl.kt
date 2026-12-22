@@ -418,21 +418,19 @@ class CatalogRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getDetails(item: CatalogItem): CatalogDetails = coroutineScope {
-        val details = loadDetails(item)
-        // La nota de IMDb y el cambio a euros van aparte de TMDB, a la vez y sin retrasar la ficha si tardan: 2,5 s como mucho.
+    /** Nota de IMDb y cambio a euros: van aparte de TMDB y se piden con la ficha ya en pantalla. */
+    override suspend fun getExtraFacts(details: CatalogDetails): DetailsFacts = coroutineScope {
+        val item = details.item
+        val facts = details.facts
         val imdb = async {
-            details.item.imdbId?.let { imdbId -> withTimeoutOrNull(EXTRAS_TIMEOUT_MS) { cinemeta?.imdbRating(item.type, imdbId) } }
+            item.imdbId?.let { imdbId -> withTimeoutOrNull(EXTRAS_TIMEOUT_MS) { cinemeta?.imdbRating(item.type, imdbId) } }
         }
-        val needsMoney = details.facts.budget != null || details.facts.revenue != null
+        val needsMoney = facts.budget != null || facts.revenue != null
         val rate = async { if (needsMoney) withTimeoutOrNull(EXTRAS_TIMEOUT_MS) { exchange?.usdToEur() } else null }
-        val imdbRating = imdb.await()
-        val usdToEur = rate.await()
-        if (imdbRating == null && usdToEur == null) details
-        else details.copy(facts = details.facts.copy(imdbRating = imdbRating ?: details.facts.imdbRating, usdToEur = usdToEur))
+        facts.copy(imdbRating = imdb.await() ?: facts.imdbRating, usdToEur = rate.await())
     }
 
-    private suspend fun loadDetails(item: CatalogItem): CatalogDetails {
+    override suspend fun getDetails(item: CatalogItem): CatalogDetails {
         val id = item.id.toIntOrNull() ?: return CatalogDetails(item)
         return if (item.type == MediaType.TV) {
             val d = tmdb.tvDetails(id, key, append = "images,external_ids,translations,aggregate_credits,videos")
@@ -707,7 +705,7 @@ class CatalogRepositoryImpl @Inject constructor(
         const val MAX_TRAILERS = 8
         const val MAX_FACTS = 4
         const val MAX_COMPANIES = 6
-        const val EXTRAS_TIMEOUT_MS = 2_500L
+        const val EXTRAS_TIMEOUT_MS = 6_000L
         val WRITER_JOBS = setOf("Screenplay", "Writer", "Story", "Novel")
         const val MAX_PERSON_CREDITS = 40
     }

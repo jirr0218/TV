@@ -8,6 +8,7 @@ import com.shieldstream.tv.data.security.TokenStore
 import com.shieldstream.tv.domain.MyListChange
 import com.shieldstream.tv.domain.MyListEntry
 import com.shieldstream.tv.domain.MyListRepository
+import com.shieldstream.tv.domain.MyListSync
 import com.shieldstream.tv.domain.ProfileRepository
 import com.shieldstream.tv.model.MediaType
 import com.shieldstream.tv.domain.ScrobbleAction
@@ -297,7 +298,7 @@ class TraktRepositoryImpl @Inject constructor(
         val previousList = syncPrefs.getStringSet("wl_$profileId", null).orEmpty()
         val localList = myList.entries.value.map { it.key }.toSet()
         val listAdded = remoteList.filter { it.key !in localList }
-        val listGone = localList.filter { it in previousList && it !in remoteListKeys }
+        val listGone = MyListSync.removedRemotely(localList, previousList, remoteListKeys, local.keys + incoming.keys)
 
         // Listas personales: si fallan, se queda lo que había y el resto de la sincronización sigue.
         val personalLists = runCatching { fetchPersonalLists(token) }

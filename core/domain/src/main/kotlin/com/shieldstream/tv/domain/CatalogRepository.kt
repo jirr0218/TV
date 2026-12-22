@@ -40,6 +40,9 @@ interface CatalogRepository {
 
     suspend fun getDetails(item: CatalogItem): CatalogDetails
 
+    /** Datos de la ficha que vienen de otros servicios (nota de IMDb, cambio a euros), para añadirlos después. */
+    suspend fun getExtraFacts(details: CatalogDetails): com.shieldstream.tv.model.DetailsFacts = details.facts
+
     suspend fun getItem(type: MediaType, id: String): CatalogItem?
 
     /** Películas de una saga (colección de TMDB) por orden de estreno. */

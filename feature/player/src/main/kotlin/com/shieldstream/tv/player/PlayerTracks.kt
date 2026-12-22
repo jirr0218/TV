@@ -88,6 +88,9 @@ fun TracksPanel(
     onAudioSelected: (String?) -> Unit = {},
     onSubtitleSelected: (String?) -> Unit = {},
     onSubtitlesOff: () -> Unit = {},
+    /** Abre el panel de episodios; `null` en películas, donde la opción no sale. */
+    onOpenEpisodes: (() -> Unit)? = null,
+    episodesDetail: String = "",
 ) {
     val texts = rememberTexts()
     var tracks by remember(player) { mutableStateOf(player.currentTracks) }
@@ -165,8 +168,17 @@ fun TracksPanel(
                     )
                 }
             }
-            val playback = remember(playbackSpeed, sleepTimer, sleepTimerRemainingMinutes, videoFit) {
-                listOf(
+            val playback = remember(playbackSpeed, sleepTimer, sleepTimerRemainingMinutes, videoFit, onOpenEpisodes != null, episodesDetail) {
+                listOfNotNull(
+                    onOpenEpisodes?.let { open ->
+                        TrackOption(
+                            key = "p_episodes",
+                            title = texts.get(StringsR.string.player_episodes),
+                            detail = episodesDetail,
+                            selected = false,
+                            onSelect = open,
+                        )
+                    },
                     TrackOption(
                         key = "p_speed",
                         title = texts.get(StringsR.string.player_speed),

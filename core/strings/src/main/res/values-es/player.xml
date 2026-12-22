@@ -6,8 +6,8 @@
     <string name="player_pause">Pausa</string>
     <string name="player_play">Reproducir</string>
     <string name="player_ok_jump_here_back_return">OK ir aquí · Atrás volver</string>
-    <string name="player_ok_pause_seek_audio_subtitles">OK pausa · ◀ ▶ buscar · ▼ Audio y subtítulos</string>
-    <string name="player_ok_pause_10_s_audio_subtitles">OK pausa · ◀ ▶ 10 s · ▼ Audio y subtítulos</string>
+    <string name="player_ok_pause_seek_audio_subtitles">OK pausa · ◀ ▶ buscar · ▼ Botones</string>
+    <string name="player_ok_pause_10_s_audio_subtitles">OK pausa · ◀ ▶ 10 s · ▼ Botones</string>
     <string name="player_press_back_to_pick_another_source">Pulsa Atrás para elegir otra fuente</string>
     <string name="player_external_subtitle">Subtítulo externo</string>
     <string name="player_sync_subtitles_3af0a4">Sincronizar subtítulos ›</string>
@@ -112,4 +112,20 @@
     <string name="player_rate_saved">Guardado en Trakt: %1$d/10</string>
     <string name="player_slow_connection">Conexión lenta… sigue intentándolo</string>
     <string name="player_stalled_retrying">Se ha parado la reproducción, reintentando…</string>
+    <string name="player_episodes">Episodios</string>
+    <string name="player_episodes_season">Temporada %1$d</string>
+    <string name="player_episodes_playing">Reproduciendo</string>
+    <string name="player_episodes_watched">Visto</string>
+    <string name="player_episodes_minutes">%1$d min</string>
+    <string name="player_episodes_error">No se han podido cargar los episodios.</string>
+    <string name="player_episodes_hint">OK elegir · Atrás para volver</string>
+    <string name="player_button_tracks">Audio y subtítulos</string>
+    <string name="player_button_sleep">Apagado</string>
+    <string name="player_button_off">no</string>
+    <string name="player_button_end_of_episode">fin del capítulo</string>
+    <string name="player_button_fit">Imagen</string>
+    <string name="player_button_fit_original">original</string>
+    <string name="player_button_fit_zoom">ampliar</string>
+    <string name="player_button_fit_stretch">estirar</string>
+    <string name="player_buttons_hint">◀ ▶ elegir · OK pulsar · ▲ volver</string>
 </resources>

@@ -124,6 +124,34 @@ class UpNextTest {
         )
     }
 
+    @Test
+    fun `opening the next episode for a few seconds does not hide the show`() {
+        val progress = mapOf(
+            WatchProgress.episodeKey(SHOW, 1, 1) to watched(updatedAt = 100),
+            WatchProgress.episodeKey(SHOW, 1, 2) to WatchProgress(10_000, 3_600_000, 200),
+        )
+
+        assertEquals(listOf(1), UpNext.candidates(progress, HomeFilter.TV).map { it.episode })
+    }
+
+    @Test
+    fun `seasons that keep the previous numbering are complete`() {
+        val season = Season(2, "Two", 3)
+        val episodes = listOf(episode(2, 13), episode(2, 14), episode(2, 15))
+
+        assertTrue(UpNext.hasCompleteEpisodeList(season, episodes))
+        assertFalse(UpNext.hasCompleteEpisodeList(season, listOf(episode(2, 13), episode(2, 14), episode(2, 16))))
+    }
+
+    @Test
+    fun `next episode is reliable when nothing is missing before it`() {
+        val episodes = listOf(episode(1, 1), episode(1, 2), episode(1, 4))
+
+        assertTrue(UpNext.hasContiguousPath(candidate(episode = 1), episodes, episodes[1]))
+        assertFalse(UpNext.hasContiguousPath(candidate(episode = 2), episodes, episodes[2]))
+        assertFalse(UpNext.hasContiguousPath(candidate(episode = 1), episodes, episode(2, 1)))
+    }
+
     private fun candidate(season: Int = 1, episode: Int = 1) =
         UpNextCandidate(SHOW, season, episode, updatedAt = 100)
 

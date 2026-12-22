@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.12] - Bambi
+
+- **Reproductor:** fila de botones debajo de la barra y panel de episodios con las temporadas desplegables.
+- **Mi lista:** las series empezadas ya no desaparecen al sincronizar con Trakt.
+- **Siguiente capítulo:** aparece al salir en los créditos y en series con numeración corrida.
+- **Ficha:** se abre antes; la nota de IMDb y los euros aparecen después.
+
 ## [1.0.11] - Bambi
 
 - **Carga con poca red:** círculo de carga, pausa/play que responde y reintento si el vídeo se queda parado.

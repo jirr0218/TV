@@ -6,8 +6,8 @@
     <string name="player_pause">Pause</string>
     <string name="player_play">Play</string>
     <string name="player_ok_jump_here_back_return">OK jump here · Back return</string>
-    <string name="player_ok_pause_seek_audio_subtitles">OK pause · ◀ ▶ seek · ▼ Audio &amp; subtitles</string>
-    <string name="player_ok_pause_10_s_audio_subtitles">OK pause · ◀ ▶ 10 s · ▼ Audio &amp; subtitles</string>
+    <string name="player_ok_pause_seek_audio_subtitles">OK pause · ◀ ▶ seek · ▼ Buttons</string>
+    <string name="player_ok_pause_10_s_audio_subtitles">OK pause · ◀ ▶ 10 s · ▼ Buttons</string>
     <string name="player_press_back_to_pick_another_source">Press Back to pick another source</string>
     <string name="player_external_subtitle">External subtitle</string>
     <string name="player_sync_subtitles_3af0a4">Sync subtitles ›</string>
@@ -112,4 +112,20 @@
     <string name="player_rate_saved">Saved to Trakt: %1$d/10</string>
     <string name="player_slow_connection">Slow connection… still trying</string>
     <string name="player_stalled_retrying">Playback stalled, retrying…</string>
+    <string name="player_episodes">Episodes</string>
+    <string name="player_episodes_season">Season %1$d</string>
+    <string name="player_episodes_playing">Now playing</string>
+    <string name="player_episodes_watched">Watched</string>
+    <string name="player_episodes_minutes">%1$d min</string>
+    <string name="player_episodes_error">Couldn\'t load the episodes.</string>
+    <string name="player_episodes_hint">OK select · Back to return</string>
+    <string name="player_button_tracks">Audio &amp; subtitles</string>
+    <string name="player_button_sleep">Sleep</string>
+    <string name="player_button_off">off</string>
+    <string name="player_button_end_of_episode">end of episode</string>
+    <string name="player_button_fit">Picture</string>
+    <string name="player_button_fit_original">original</string>
+    <string name="player_button_fit_zoom">zoom</string>
+    <string name="player_button_fit_stretch">stretch</string>
+    <string name="player_buttons_hint">◀ ▶ choose · OK press · ▲ back</string>
 </resources>

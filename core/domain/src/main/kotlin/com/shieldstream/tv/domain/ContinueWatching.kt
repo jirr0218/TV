@@ -14,7 +14,9 @@ data class ContinueEntry(
 
 object ContinueWatching {
     fun entries(all: Map<String, WatchProgress>, filter: HomeFilter): List<ContinueEntry> {
-        val parsed = all.mapNotNull { (key, progress) -> parse(key, progress) }
+        // Lo abierto solo unos segundos no cuenta: no debe tapar el capítulo que sí está a medias.
+        val parsed = all.filterValues { it.isWatched || it.isResumable }
+            .mapNotNull { (key, progress) -> parse(key, progress) }
         val movies = parsed.filter { it.type == MediaType.MOVIE }
         val shows = parsed
             .filter { it.type == MediaType.TV }
@@ -40,6 +42,20 @@ object ContinueWatching {
             all.filter { (key, progress) -> key.startsWith(WatchProgress.showPrefix(id)) && progress.isResumable }
                 .keys.toList()
         }
+
+    /**
+     * Al quitar una serie cuyo último capítulo estaba casi acabado, la clave de ese capítulo: se da por visto en vez
+     * de borrarlo, para que salga el siguiente. `null` si se quita algo que estaba de verdad a medias.
+     */
+    fun finishedKeyOnRemoval(all: Map<String, WatchProgress>, type: MediaType, id: String): String? {
+        if (type != MediaType.TV) return null
+        val latest = all
+            .filter { (key, p) -> key.startsWith(WatchProgress.showPrefix(id)) && (p.isWatched || p.isResumable) }
+            .maxByOrNull { it.value.updatedAt } ?: return null
+        return latest.key.takeIf { latest.value.isResumable && latest.value.fraction >= NEARLY_FINISHED }
+    }
+
+    private const val NEARLY_FINISHED = 0.80f
 
     private fun parse(key: String, progress: WatchProgress): ContinueEntry? {
         val parts = key.split(':')

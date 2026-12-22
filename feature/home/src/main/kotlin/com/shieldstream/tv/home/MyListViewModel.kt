@@ -5,12 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.shieldstream.tv.domain.CatalogRepository
 import com.shieldstream.tv.domain.EpisodeReleaseRepository
 import com.shieldstream.tv.domain.EpisodeTrackingRepository
+import com.shieldstream.tv.domain.LoadAttempt
 import com.shieldstream.tv.domain.MyListEntry
 import com.shieldstream.tv.domain.MyListRepository
 import com.shieldstream.tv.domain.TraktListsRepository
 import com.shieldstream.tv.domain.TraktPersonalList
 import com.shieldstream.tv.domain.WatchProgressRepository
 import com.shieldstream.tv.domain.mapConcurrent
+import com.shieldstream.tv.domain.mapLatestRetrying
 import com.shieldstream.tv.model.CatalogItem
 import com.shieldstream.tv.model.Episode
 import com.shieldstream.tv.model.Lang
@@ -22,7 +24,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
@@ -108,13 +109,13 @@ class MyListViewModel @Inject constructor(
     }
         .combine(traktLists.lists) { query, lists -> query.copy(traktLists = lists) }
         .distinctUntilChanged()
-        .mapLatest { query -> load(query) }
+        .mapLatestRetrying { query -> load(query) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyListUiState.Loading)
 
-    private suspend fun load(query: MyListQuery): MyListUiState {
+    private suspend fun load(query: MyListQuery): LoadAttempt<MyListUiState> {
         val current = query.controls
         val wanted = query.entries.filter { current.filter.accepts(it.type) }
-        val result = wanted.mapConcurrent(concurrency = 4) { entry ->
+        val found = wanted.mapConcurrent(concurrency = 4) { entry ->
             val status = if (entry.type == MediaType.TV) {
                 withTimeoutOrNull(8_000) { runCatching { episodeReleases.status(entry.id) }.getOrNull() }
             } else {
@@ -126,7 +127,9 @@ class MyListViewModel @Inject constructor(
             val complete = current.hideCompleted && entry.type == MediaType.TV &&
                 runCatching { episodeReleases.isComplete(entry.id) }.getOrDefault(false)
             item?.let { LoadedMyListItem(it, entry.addedAt, status?.availableEpisodes.orEmpty(), complete) }
-        }.filterNotNull().filterNot { it.complete }
+        }.filterNotNull()
+        val incomplete = found.size < wanted.size
+        val result = found.filterNot { it.complete }
         val sorted = when (current.sort) {
             MyListSort.NEW_FIRST -> result.sortedWith(
                 compareByDescending<LoadedMyListItem> { it.newEpisodes.size }.thenByDescending { it.addedAt },
@@ -142,8 +145,10 @@ class MyListViewModel @Inject constructor(
             }.filterNotNull()
             items.takeIf { it.isNotEmpty() }?.let { MyListSection(list.id, list.name, it) }
         }
-        if (sorted.isEmpty() && sections.isEmpty()) return MyListUiState.Empty(current.filter, current.sort, current.hideCompleted)
-        return MyListUiState.Content(
+        if (sorted.isEmpty() && sections.isEmpty()) {
+            return LoadAttempt(MyListUiState.Empty(current.filter, current.sort, current.hideCompleted), incomplete)
+        }
+        val content = MyListUiState.Content(
             traktLists = sections,
             filter = current.filter,
             items = sorted.map { it.item },
@@ -151,6 +156,7 @@ class MyListViewModel @Inject constructor(
             sort = current.sort,
             hideCompleted = current.hideCompleted,
         )
+        return LoadAttempt(content, incomplete)
     }
 
     fun setFilter(value: MyListFilter) { filter.value = value }

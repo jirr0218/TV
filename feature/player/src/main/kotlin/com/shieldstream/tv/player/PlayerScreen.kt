@@ -99,6 +99,7 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onSleepTimerFinished: () -> Unit = onBack,
     viewModel: PlayerViewModel = hiltViewModel(),
+    episodePanel: EpisodePanelViewModel = hiltViewModel(),
 ) {
     val player by viewModel.player.collectAsStateWithLifecycle()
     val videoInfo by viewModel.videoInfo.collectAsStateWithLifecycle()
@@ -173,6 +174,8 @@ fun PlayerScreen(
     BackHandler(enabled = tracksOpen) { tracksOpen = false }
     var syncOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = syncOpen) { syncOpen = false }
+    var episodesOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = episodesOpen) { episodesOpen = false }
     LaunchedEffect(activeExternal) { if (activeExternal == null) syncOpen = false }
 
     LaunchedEffect(externalSubs) {
@@ -260,15 +263,20 @@ fun PlayerScreen(
         interactions++
     }
 
-    LaunchedEffect(controlsVisible, interactions, playback.isPlaying) {
+    /** Botón con el foco en la fila de debajo de la barra; `null` = el foco está en la barra (◀ ▶ buscan). */
+    var focusedButton by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(controlsVisible) { if (!controlsVisible) focusedButton = null }
+
+    LaunchedEffect(controlsVisible, interactions, playback.isPlaying, focusedButton) {
         if (controlsVisible && playback.isPlaying) {
-            delay(4_000)
+            // En los botones se deja algo más de tiempo para leer y elegir.
+            delay(if (focusedButton != null) 8_000 else 4_000)
             controlsVisible = false
         }
     }
 
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(tracksOpen) { if (!tracksOpen) runCatching { focusRequester.requestFocus() } }
+    LaunchedEffect(tracksOpen, episodesOpen) { if (!tracksOpen && !episodesOpen) runCatching { focusRequester.requestFocus() } }
 
     val skipTarget = (skipPrompt as? SkipPromptUiState.Showing)?.targetMs
     var skipExpired by remember { mutableStateOf(false) }
@@ -281,6 +289,39 @@ fun PlayerScreen(
     }
     val skipVisible = skipPrompt is SkipPromptUiState.Showing && (!skipExpired || controlsVisible) &&
         nextUp !is NextUpUiState.Showing
+
+    val glassButtons by episodePanel.glass.collectAsStateWithLifecycle()
+    val buttons = buildList {
+        if (episodePanel.available) {
+            add(PlayerButton(texts.get(StringsR.string.player_episodes)) {
+                controlsVisible = false
+                episodesOpen = true
+            })
+        }
+        add(PlayerButton(texts.get(StringsR.string.player_button_tracks)) {
+            controlsVisible = false
+            tracksOpen = true
+        })
+        add(PlayerButton(texts.get(StringsR.string.player_speed) + " · " + speedLabel(playbackSpeed)) { viewModel.cyclePlaybackSpeed() })
+        add(
+            PlayerButton(
+                texts.get(StringsR.string.player_button_sleep) + " · " + when (val timer = sleepTimer) {
+                    SleepTimer.Off -> texts.get(StringsR.string.player_button_off)
+                    SleepTimer.EndOfEpisode -> texts.get(StringsR.string.player_button_end_of_episode)
+                    is SleepTimer.Minutes -> texts.get(StringsR.string.player_episodes_minutes, sleepTimerRemainingMinutes ?: timer.minutes)
+                },
+            ) { viewModel.cycleSleepTimer() },
+        )
+        add(
+            PlayerButton(
+                texts.get(StringsR.string.player_button_fit) + " · " + when (videoFit) {
+                    com.shieldstream.tv.model.VideoFit.FIT -> texts.get(StringsR.string.player_button_fit_original)
+                    com.shieldstream.tv.model.VideoFit.ZOOM -> texts.get(StringsR.string.player_button_fit_zoom)
+                    com.shieldstream.tv.model.VideoFit.STRETCH -> texts.get(StringsR.string.player_button_fit_stretch)
+                },
+            ) { viewModel.cycleVideoFit() },
+        )
+    }
 
     fun handleKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
@@ -297,7 +338,7 @@ fun PlayerScreen(
             showControls()
         }
 
-        if (tracksOpen || syncOpen) {
+        if (tracksOpen || syncOpen || episodesOpen) {
             return when (event.key) {
                 Key.DirectionLeft -> if (syncOpen) {
                     viewModel.adjustSubtitleOffset(-SUBTITLE_FINE_STEP_MS)
@@ -331,6 +372,17 @@ fun PlayerScreen(
             }
         }
         val okKey = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+        // Fila de botones: ◀ ▶ se mueven entre ellos, OK pulsa, ▲ (o Atrás, más abajo) vuelve a la barra (◀ ▶ buscan otra vez).
+        val onButton = focusedButton
+        if (onButton != null && controlsVisible && scrubMs == null) {
+            when {
+                event.key == Key.DirectionLeft -> { focusedButton = (onButton - 1).coerceAtLeast(0); showControls(); return true }
+                event.key == Key.DirectionRight -> { focusedButton = (onButton + 1).coerceAtMost(buttons.lastIndex); showControls(); return true }
+                event.key == Key.DirectionUp -> { focusedButton = null; showControls(); return true }
+                event.key == Key.DirectionDown -> { showControls(); return true }
+                okKey -> { buttons.getOrNull(onButton)?.onClick?.invoke(); showControls(); return true }
+            }
+        }
         // Tarjeta de puntuar en Trakt: ◀ ▶ cambian la nota y OK la guarda; el resto de teclas siguen igual.
         if (ratingPrompt is RatingPromptState.Showing && scrubMs == null && !syncOpen && !tracksOpen) {
             when {
@@ -399,13 +451,15 @@ fun PlayerScreen(
                 }
                 true
             }
-            Key.DirectionDown, Key.Menu, Key.Captions -> {
-                if (controlsVisible || event.key != Key.DirectionDown) {
-                    controlsVisible = false
-                    tracksOpen = true
-                } else {
-                    showControls()
-                }
+            Key.DirectionDown -> {
+                // Con los controles a la vista, ▼ baja a la fila de botones; si no, los enseña.
+                if (controlsVisible && buttons.isNotEmpty()) focusedButton = 0
+                showControls()
+                true
+            }
+            Key.Menu, Key.Captions -> {
+                controlsVisible = false
+                tracksOpen = true
                 true
             }
             Key.DirectionUp, Key.Info -> { showControls(); true }
@@ -424,6 +478,11 @@ fun PlayerScreen(
             }
             .onBackKey(enabled = tracksOpen) { tracksOpen = false }
             .onBackKey(enabled = syncOpen) { syncOpen = false }
+            .onBackKey(enabled = episodesOpen) { episodesOpen = false }
+            .onBackKey(enabled = focusedButton != null && controlsVisible && !tracksOpen && !episodesOpen) {
+                focusedButton = null
+                showControls()
+            }
             .onBackKey(enabled = nextUp is NextUpUiState.Showing && !tracksOpen && !syncOpen && scrubMs == null) {
                 viewModel.dismissNextUp()
             }
@@ -524,6 +583,13 @@ fun PlayerScreen(
                     scrubMs = scrubMs,
                     thumbs = thumbs,
                     thumbnailsEnabled = thumbnailsEnabled,
+                    buttons = buttons,
+                    focusedButton = focusedButton,
+                    glass = glassButtons,
+                    onButtonTap = { index ->
+                        buttons.getOrNull(index)?.onClick?.invoke()
+                        showControls()
+                    },
                 )
             }
             seekFeedback?.let {
@@ -592,9 +658,20 @@ fun PlayerScreen(
             }
         }
 
+        if (episodesOpen && state == PlayerUiState.Playing) {
+            EpisodePanel(
+                viewModel = episodePanel,
+                onPick = { next ->
+                    episodesOpen = false
+                    viewModel.openEpisode(next)
+                },
+                onClose = { episodesOpen = false },
+            )
+        }
+
         val pillBottom by animateDpAsState(if (controlsVisible) 116.dp else 48.dp, label = "pillBottom")
         val pillModifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = pillBottom)
-        if (state == PlayerUiState.Playing && !tracksOpen) {
+        if (state == PlayerUiState.Playing && !tracksOpen && !episodesOpen) {
             (nextUp as? NextUpUiState.Showing)?.let { next ->
                 val target = if (next.secondsLeft <= NEXT_FILL_SECONDS) 1f - next.secondsLeft / NEXT_FILL_SECONDS.toFloat() else 0f
                 val fill by animateFloatAsState(target, animationSpec = tween(500, easing = LinearEasing), label = "nextFill")
@@ -743,6 +820,10 @@ private fun ControlsOverlay(
     scrubMs: Long?,
     thumbs: SeekThumbnails?,
     thumbnailsEnabled: Boolean,
+    buttons: List<PlayerButton> = emptyList(),
+    focusedButton: Int? = null,
+    glass: Boolean = true,
+    onButtonTap: (Int) -> Unit = {},
 ) {
     val shownMs = scrubMs ?: playback.positionMs
     Box(Modifier.fillMaxSize()) {
@@ -798,6 +879,7 @@ private fun ControlsOverlay(
                 Text(
                     text = when {
                         scrubMs != null -> localizedStringResource(StringsR.string.player_ok_jump_here_back_return)
+                        focusedButton != null -> localizedStringResource(StringsR.string.player_buttons_hint)
                         thumbnailsEnabled -> localizedStringResource(StringsR.string.player_ok_pause_seek_audio_subtitles)
                         else -> localizedStringResource(StringsR.string.player_ok_pause_10_s_audio_subtitles)
                     },
@@ -811,6 +893,50 @@ private fun ControlsOverlay(
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
+            if (buttons.isNotEmpty() && scrubMs == null) {
+                Spacer(Modifier.height(14.dp))
+                PlayerButtonRow(buttons, focusedButton, glass, onButtonTap)
+            }
+        }
+    }
+}
+
+/** Un botón de la fila de debajo de la barra de reproducción. */
+internal data class PlayerButton(val label: String, val onClick: () -> Unit)
+
+/**
+ * Fila de botones de cristal (o opacos con «Interfaz ligera»). El foco lo lleva el reproductor con las flechas, no
+ * el sistema: así ◀ ▶ siguen buscando en la barra hasta que se baja a la fila. En pantallas táctiles se tocan.
+ */
+@Composable
+private fun PlayerButtonRow(buttons: List<PlayerButton>, focused: Int?, glass: Boolean, onTap: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        buttons.forEachIndexed { index, button ->
+            val isFocused = index == focused
+            val shape = RoundedCornerShape(50)
+            val fill = when {
+                glass && isFocused -> Color.White.copy(alpha = 0.38f)
+                glass -> Color.White.copy(alpha = 0.14f)
+                isFocused -> Color.White
+                else -> Color(0xFF2A2A2A)
+            }
+            val borderColor = when {
+                glass && isFocused -> Color.White.copy(alpha = 0.75f)
+                glass -> Color.White.copy(alpha = 0.28f)
+                else -> Color.Transparent
+            }
+            Text(
+                text = button.label,
+                color = if (!glass && isFocused) Color.Black else Color.White,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Normal),
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(shape)
+                    .background(fill)
+                    .border(1.dp, borderColor, shape)
+                    .pointerInput(index) { detectTapGestures(onTap = { onTap(index) }) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
         }
     }
 }

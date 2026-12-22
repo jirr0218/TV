@@ -15,7 +15,9 @@ import com.shieldstream.tv.domain.TraktPersonalList
 import com.shieldstream.tv.domain.ProfileRepository
 import com.shieldstream.tv.domain.TraktRepository
 import com.shieldstream.tv.domain.NewEpisodes
+import com.shieldstream.tv.domain.LoadAttempt
 import com.shieldstream.tv.domain.UpNext
+import com.shieldstream.tv.domain.mapLatestRetrying
 import com.shieldstream.tv.domain.UpNextCandidate
 import com.shieldstream.tv.domain.ContinueEntry
 import com.shieldstream.tv.domain.ContinueWatching
@@ -238,7 +240,7 @@ class HomeViewModel @Inject constructor(
                 ContinueWatching.entries(all, filter)
             }
                 .distinctUntilChanged()
-                .mapLatest { entries -> listOfNotNull(buildContinueRow(entries)) }
+                .mapLatestRetrying { entries -> buildContinueRow(entries).asRows(entries.size) }
                 .collect { continueRows.value = it }
         }
         viewModelScope.launch {
@@ -278,7 +280,7 @@ class HomeViewModel @Inject constructor(
                 }.take(rowQuery.maxItems)
             }
                 .distinctUntilChanged()
-                .mapLatest { entries -> listOfNotNull(buildMyListRow(entries)) }
+                .mapLatestRetrying { entries -> buildMyListRow(entries).asRows(entries.size) }
                 .collect { myListRows.value = it }
         }
         viewModelScope.launch {
@@ -317,7 +319,7 @@ class HomeViewModel @Inject constructor(
                     // Position saves change updatedAt without changing the target inputs.
                     query.copy(candidates = query.candidates.map { it.copy(updatedAt = 0L) })
                 }
-                .mapLatest { query -> listOfNotNull(buildUpNextRow(query)) }
+                .mapLatestRetrying { query -> buildUpNextRow(query) }
                 .collect { upNextRows.value = it }
         }
         viewModelScope.launch {
@@ -350,9 +352,15 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Una fila a la que le faltan títulos de los [expected] pedidos se reintenta. */
+    private fun CatalogRow?.asRows(expected: Int) = LoadAttempt(listOfNotNull(this), incomplete = (this?.items?.size ?: 0) < expected)
+
     fun removeFromContinue(item: CatalogItem) {
-        ContinueWatching.keysToRemove(watchProgress.progress.value, item.type, item.id)
-            .forEach(watchProgress::clear)
+        val all = watchProgress.progress.value
+        val finished = ContinueWatching.finishedKeyOnRemoval(all, item.type, item.id)
+        ContinueWatching.keysToRemove(all, item.type, item.id).forEach(watchProgress::clear)
+        // Casi acabado: queda como visto y «Siguiente» enseña el próximo capítulo.
+        finished?.let { key -> all[key]?.let { watchProgress.save(key, it.durationMs, it.durationMs, it.sourceId) } }
     }
 
     fun removeFromMyList(item: CatalogItem) = myList.remove(item.type, item.id)
@@ -397,10 +405,11 @@ class HomeViewModel @Inject constructor(
         )
     }
 
-    private suspend fun buildUpNextRow(query: UpNextQuery): CatalogRow? {
-        if (query.candidates.isEmpty()) return null
+    private suspend fun buildUpNextRow(query: UpNextQuery): LoadAttempt<List<CatalogRow>> {
+        if (query.candidates.isEmpty()) return LoadAttempt(emptyList(), incomplete = false)
         val today = NewEpisodes.dateWindow(System.currentTimeMillis()).second
-        val loaded = query.candidates.mapConcurrent(concurrency = 4) { candidate ->
+        // `null` = falló la red o tardó demasiado; un resultado con `null` dentro = esa serie no tiene siguiente.
+        val results = query.candidates.mapConcurrent(concurrency = 4) { candidate ->
             withTimeoutOrNull(8_000) {
                 runCatching {
                     val airing = catalogRepository.getShowAiring(candidate.showId) ?: return@runCatching null
@@ -408,9 +417,6 @@ class HomeViewModel @Inject constructor(
                     if (seasons.isEmpty()) return@runCatching null
                     val currentSeason = seasons.first()
                     val currentSeasonEpisodes = catalogRepository.getEpisodes(airing.item, currentSeason.number)
-                    if (!UpNext.hasCompleteEpisodeList(currentSeason, currentSeasonEpisodes)) {
-                        return@runCatching null
-                    }
                     val currentEpisodes = mapOf(currentSeason.number to currentSeasonEpisodes)
                     var episode = UpNext.nextEpisode(
                         candidate,
@@ -419,6 +425,9 @@ class HomeViewModel @Inject constructor(
                         query.dismissedKeys,
                         today,
                     )
+                    val reliable = UpNext.hasCompleteEpisodeList(currentSeason, currentSeasonEpisodes) ||
+                        episode?.let { UpNext.hasContiguousPath(candidate, currentSeasonEpisodes, it) } == true
+                    if (!reliable) return@runCatching null
                     if (
                         episode == null &&
                         !UpNext.hasNextUnwatched(candidate, currentEpisodes, query.watchedKeys) &&
@@ -446,18 +455,21 @@ class HomeViewModel @Inject constructor(
                         isNewSeason = episode.season != candidate.season,
                     )
                     Triple(airing.item, info, candidate.updatedAt)
-                }.getOrNull()
-            }
-        }.filterNotNull()
-        if (loaded.isEmpty()) return null
+                }
+            }?.takeIf { it.isSuccess }
+        }
+        val incomplete = results.any { it == null }
+        val loaded = results.mapNotNull { it?.getOrNull() }
+        if (loaded.isEmpty()) return LoadAttempt(emptyList(), incomplete)
         val entries = loaded.sortedByDescending { it.third }.take(query.maxItems)
-        return CatalogRow(
+        val row = CatalogRow(
             id = UP_NEXT_ROW_ID,
             title = texts.get(StringsR.string.home_up_next),
             items = entries.map { it.first },
             style = RowStyle.UP_NEXT,
             upNext = entries.associate { (item, info, _) -> item.key to info },
         )
+        return LoadAttempt(listOf(row), incomplete)
     }
 
     private suspend fun buildNewEpisodesRow(query: NewEpisodeQuery): CatalogRow? {

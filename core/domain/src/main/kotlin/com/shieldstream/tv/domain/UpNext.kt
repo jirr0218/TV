@@ -21,7 +21,9 @@ object UpNext {
         maxItems: Int = MAX_CANDIDATES,
     ): List<UpNextCandidate> {
         if (filter == HomeFilter.MOVIES) return emptyList()
-        return all.entries.mapNotNull { (key, progress) -> parse(key, progress) }
+        // Un capítulo abierto unos segundos no cuenta: si no, asomarse al siguiente escondía la serie de las dos filas.
+        return all.entries.filter { (_, progress) -> progress.isWatched || progress.isResumable }
+            .mapNotNull { (key, progress) -> parse(key, progress) }
             .groupBy { it.showId }
             .values
             .mapNotNull { episodes -> episodes.maxByOrNull { it.updatedAt } }
@@ -50,7 +52,18 @@ object UpNext {
         val numbers = episodes
             .filter { it.season == season.number && it.number > 0 }
             .mapTo(mutableSetOf()) { it.number }
-        return numbers.size == season.episodeCount && (1..season.episodeCount).all { it in numbers }
+        // Hay series (mucho anime) que siguen la numeración de la temporada anterior: basta con que no falte ninguno.
+        return numbers.size == season.episodeCount && numbers.max() - numbers.min() + 1 == season.episodeCount
+    }
+
+    /**
+     * No falta ningún capítulo entre el último visto y [next], así que [next] es de verdad el siguiente aunque TMDB
+     * anuncie más capítulos en la temporada de los que da.
+     */
+    fun hasContiguousPath(candidate: UpNextCandidate, episodes: List<Episode>, next: Episode): Boolean {
+        if (next.season != candidate.season || next.number <= candidate.episode) return false
+        val numbers = episodes.filter { it.season == next.season }.mapTo(mutableSetOf()) { it.number }
+        return (candidate.episode + 1..next.number).all { it in numbers }
     }
 
     fun nextEpisode(

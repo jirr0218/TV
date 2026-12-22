@@ -353,6 +353,11 @@ class DetailsViewModel @Inject constructor(
             }
             detailsLoaded = true
             details.collection?.let { ref -> loadCollection(ref.id, details.item.id) }
+            // Aparte, para no retrasar la ficha: aparecen en cuanto llegan.
+            launch {
+                val facts = runCatching { catalogRepository.getExtraFacts(details) }.getOrNull() ?: return@launch
+                updateContent { it.copy(details = it.details.copy(facts = facts)) }
+            }
             if (prefetchAutoplay) {
                 if (item.type == MediaType.MOVIE) {
                     when (content()?.sources) {

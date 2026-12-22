@@ -22,10 +22,12 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import com.shieldstream.tv.domain.NextEpisode
 import com.shieldstream.tv.domain.ResolveState
 import com.shieldstream.tv.domain.ResolveStreamUseCase
 import com.shieldstream.tv.domain.SelectedContentHolder
 import com.shieldstream.tv.domain.SkipSegments
+import com.shieldstream.tv.domain.WatchCompletion
 import com.shieldstream.tv.domain.SkipSegmentsRepository
 import com.shieldstream.tv.domain.ProfileRepository
 import com.shieldstream.tv.domain.SettingsRepository
@@ -672,6 +674,16 @@ class PlayerViewModel @Inject constructor(
         _goNext.tryEmit(Unit)
     }
 
+    /**
+     * Salta a otro capítulo elegido en el panel «Episodios». No se marca el actual como visto: se guarda por dónde
+     * iba (al cerrarse el reproductor, como con Atrás) y la ficha busca la fuente y reproduce el elegido.
+     */
+    fun openEpisode(next: NextEpisode) {
+        if (wentNext) return
+        holder.requestNext(next)
+        _goNext.tryEmit(Unit)
+    }
+
     // --- Puntuar en Trakt al terminar -----------------------------------------------------------------------
     private val _ratingPrompt = MutableStateFlow<RatingPromptState>(RatingPromptState.Hidden)
     val ratingPrompt: StateFlow<RatingPromptState> = _ratingPrompt.asStateFlow()
@@ -790,7 +802,10 @@ class PlayerViewModel @Inject constructor(
         val p = _player.value ?: return
         val duration = p.duration
         val position = p.currentPosition
-        if (duration > 0 && position > 0) watchProgress.save(key, position, duration, currentSourceId)
+        if (duration <= 0 || position <= 0) return
+        // Salir en los créditos es haberlo terminado: así sale el siguiente capítulo y no este al 90 %.
+        val saved = if (WatchCompletion.isFinished(position, duration, segments)) duration else position
+        watchProgress.save(key, saved, duration, currentSourceId)
     }
 
     /**
