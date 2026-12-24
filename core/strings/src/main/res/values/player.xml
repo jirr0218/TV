@@ -128,4 +128,5 @@
     <string name="player_button_fit_zoom">zoom</string>
     <string name="player_button_fit_stretch">stretch</string>
     <string name="player_buttons_hint">◀ ▶ choose · OK press · ▲ back</string>
+    <string name="player_episodes_airs">Airs %1$s</string>
 </resources>

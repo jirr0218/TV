@@ -50,6 +50,20 @@ class PlaybackPolicyTest {
         assertEquals(5_000, policy.backBufferMs)
     }
 
+    @Test
+    fun `heavy video keeps most of the buffer ahead at remux bitrates`() {
+        val bytesPerSecond = 75_000_000L / 8
+        for (heap in listOf(256L, 384L, 512L)) {
+            val base = PlaybackPolicy.automatic(heap * MIB)
+            val heavy = base.forHeavyVideo(heap * MIB)
+            fun aheadSeconds(p: PlaybackPolicy) = p.targetBufferBytes.toDouble() / bytesPerSecond - p.backBufferMs / 1000.0
+
+            assertTrue("heap=$heap", aheadSeconds(base) <= 0.0)
+            assertTrue("heap=$heap", aheadSeconds(heavy) >= 5.0)
+            assertTrue("heap=$heap", heavy.targetBufferBytes <= heap * MIB / 3)
+        }
+    }
+
     private companion object {
         const val MIB = 1024 * 1024
     }

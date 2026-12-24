@@ -19,6 +19,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -233,6 +234,33 @@ class TraktRepositoryImplTest {
         }
 
         assertTrue("removal was not sent to the originating profile", removalSent.await(1, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `a watchlist change that failed is sent again on the next sync`() {
+        val fixture = fixture(expiresAt = System.currentTimeMillis() + 86_400_000)
+        val firstTry = CountDownLatch(1)
+        val secondTry = CountDownLatch(1)
+        coEvery { fixture.client.post("/sync/watchlist/remove", any(), "old-access") } coAnswers {
+            if (firstTry.count > 0) {
+                firstTry.countDown()
+                TraktResponse(503, null)
+            } else {
+                secondTry.countDown()
+                TraktResponse(200, null)
+            }
+        }
+        coEvery { fixture.client.get(any(), any()) } returns TraktResponse(503, null)
+        val changes = fixture.myList.changes as MutableSharedFlow<MyListChange>
+        runBlocking {
+            changes.subscriptionCount.first { it > 0 }
+            changes.emit(MyListChange(PROFILE, MediaType.TV, "7", added = false))
+        }
+        assertTrue("removal was not sent", firstTry.await(2, TimeUnit.SECONDS))
+
+        fixture.repository.syncActive(force = true)
+
+        assertTrue("removal was not retried", secondTry.await(2, TimeUnit.SECONDS))
     }
 
     @Test

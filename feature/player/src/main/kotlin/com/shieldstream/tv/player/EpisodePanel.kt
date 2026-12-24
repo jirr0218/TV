@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.shieldstream.tv.domain.CatalogRepository
+import com.shieldstream.tv.domain.NewEpisodes
 import com.shieldstream.tv.domain.NextEpisode
 import com.shieldstream.tv.domain.SelectedContentHolder
 import com.shieldstream.tv.domain.SettingsRepository
@@ -62,6 +63,7 @@ import com.shieldstream.tv.model.WatchProgress
 import com.shieldstream.tv.strings.R as StringsR
 import com.shieldstream.tv.strings.localizedStringResource
 import com.shieldstream.tv.strings.rememberTexts
+import com.shieldstream.tv.ui.component.formatEpisodeDate
 import com.shieldstream.tv.ui.component.tvClickable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -240,6 +242,7 @@ private fun SeasonAccordion(
     val headerFocus = remember(state.seasons) { state.seasons.associateWith { FocusRequester() } }
     val currentHeaderFocus by rememberUpdatedState(headerFocus)
     val episodeFocus = remember { FocusRequester() }
+    val today = remember { NewEpisodes.dateWindow(System.currentTimeMillis()).second }
 
     // Al abrir el panel: foco en el capítulo que se está viendo (o en su temporada si no se ha podido cargar).
     LaunchedEffect(Unit) {
@@ -306,13 +309,19 @@ private fun SeasonAccordion(
                     contentType = { "episode" },
                 ) { episode ->
                     val current = viewModel.isCurrent(episode)
+                    val upcoming = !current && NewEpisodes.isUpcoming(episode, today)
                     EpisodeRow(
                         episode = episode,
                         current = current,
+                        upcoming = upcoming,
                         progress = viewModel.progress(episode),
                         glass = glass,
                         onClick = {
-                            if (current) onClose() else viewModel.nextEpisodeFor(episode)?.let(onPick)
+                            when {
+                                current -> onClose()
+                                upcoming -> Unit // Sin estrenar: todavía no hay nada que reproducir.
+                                else -> viewModel.nextEpisodeFor(episode)?.let(onPick)
+                            }
                         },
                         modifier = Modifier
                             .padding(start = 10.dp)
@@ -394,6 +403,7 @@ private fun rowBorder(glass: Boolean, focused: Boolean, selected: Boolean) = Bor
 private fun EpisodeRow(
     episode: Episode,
     current: Boolean,
+    upcoming: Boolean,
     progress: WatchProgress?,
     glass: Boolean,
     onClick: () -> Unit,
@@ -402,7 +412,7 @@ private fun EpisodeRow(
     val texts = rememberTexts()
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
-    val textColor = if (!glass && focused) Color.Black else Color.White
+    val textColor = (if (!glass && focused) Color.Black else Color.White).copy(alpha = if (upcoming) 0.6f else 1f)
     val subColor = if (!glass && focused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.75f)
     val watched = progress?.isWatched == true
     val minutes = episode.runtimeMinutes
@@ -456,6 +466,10 @@ private fun EpisodeRow(
             Text(
                 text = when {
                     current -> localizedStringResource(StringsR.string.player_episodes_playing)
+                    upcoming -> texts.get(
+                        StringsR.string.player_episodes_airs,
+                        formatEpisodeDate(episode.airDate, includeYear = true),
+                    )
                     watched -> localizedStringResource(StringsR.string.player_episodes_watched)
                     minutes != null -> texts.get(StringsR.string.player_episodes_minutes, minutes)
                     else -> ""

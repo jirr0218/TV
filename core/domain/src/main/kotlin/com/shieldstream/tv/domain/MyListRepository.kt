@@ -14,6 +14,22 @@ data class MyListEntry(val type: MediaType, val id: String, val addedAt: Long) {
 
 data class MyListChange(val profileId: String, val type: MediaType, val id: String, val added: Boolean)
 
+/** Cambios de «Mi lista» que Trakt aún no ha confirmado, como `+TV_1` (añadida) o `-TV_1` (quitada). */
+data class PendingListChanges(val raw: Set<String> = emptySet()) {
+    val added: Set<String> get() = keys('+')
+    val removed: Set<String> get() = keys('-')
+
+    /** Apunta un cambio; si había otro del mismo título, manda el último. */
+    fun record(key: String, added: Boolean) =
+        PendingListChanges(raw - setOf("+$key", "-$key") + (if (added) "+$key" else "-$key"))
+
+    /** Quita los ya enviados. Si mientras tanto el título cambió en sentido contrario, ese cambio sigue pendiente. */
+    fun confirm(keys: Set<String>, added: Boolean) =
+        PendingListChanges(raw - keys.mapTo(HashSet()) { if (added) "+$it" else "-$it" })
+
+    private fun keys(sign: Char) = raw.filter { it.startsWith(sign) }.mapTo(LinkedHashSet()) { it.drop(1) }
+}
+
 object MyListSync {
     /**
      * Lo que hay que quitar de «Mi lista» porque ya no está en la watchlist de Trakt. Trakt saca él solo una serie en

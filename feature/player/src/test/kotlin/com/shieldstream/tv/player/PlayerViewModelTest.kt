@@ -21,6 +21,7 @@ import com.shieldstream.tv.domain.WatchProgressRepository
 import com.shieldstream.tv.media.Media3Factory
 import com.shieldstream.tv.media.PlaybackPolicyProvider
 import com.shieldstream.tv.model.CatalogItem
+import com.shieldstream.tv.model.DeviceCapabilities
 import com.shieldstream.tv.model.DeviceOptimization
 import com.shieldstream.tv.model.HdrType
 import com.shieldstream.tv.model.MediaType
@@ -258,6 +259,7 @@ class PlayerViewModelTest {
         val playbackPolicies = mockk<PlaybackPolicyProvider> {
             every { automatic() } returns policy
             every { resolve(any(), any(), any()) } returns policy
+            every { capabilities } returns DeviceCapabilities("test", 512L * 1024 * 1024, emptySet(), emptySet())
         }
         val resolve = mockk<ResolveStreamUseCase>()
         every { resolve.invoke(any<StreamSource>()) } returns flowOf<ResolveState>(

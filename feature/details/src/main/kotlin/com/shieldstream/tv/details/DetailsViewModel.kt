@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
@@ -78,6 +79,9 @@ class DetailsViewModel @Inject constructor(
     val events = _events.asSharedFlow()
 
     private var sourcesJob: Job? = null
+    private var addonWaitJob: Job? = null
+    private var addonsPending = false
+    private var addonWaitOver = false
     private var episodesJob: Job? = null
     private var ratingsJob: Job? = null
     private var pendingFromStart = false
@@ -481,7 +485,7 @@ class DetailsViewModel @Inject constructor(
         }
         if (playDownloaded(c, episode = null, fromStart = fromStart)) return
         when (val s = c.sources) {
-            is SourcesState.Ready -> if (c.eligibleSources(s.sources).isEmpty() && s.pending.isNotEmpty()) {
+            is SourcesState.Ready -> if ((c.eligibleSources(s.sources).isEmpty() && s.pending.isNotEmpty()) || waitForAddons(c, s)) {
                 pendingFromStart = fromStart
                 updateContent { it.copy(pendingPlay = true) }
             } else {
@@ -505,7 +509,7 @@ class DetailsViewModel @Inject constructor(
         val sameEpisode = c.selectedEpisode == episode
         val ready = c.sources as? SourcesState.Ready
         if (sameEpisode && ready != null) {
-            if (c.eligibleSources(ready.sources).isEmpty() && ready.pending.isNotEmpty()) {
+            if ((c.eligibleSources(ready.sources).isEmpty() && ready.pending.isNotEmpty()) || waitForAddons(c, ready)) {
                 updateContent { it.copy(pendingPlay = true) }
                 return
             }
@@ -612,6 +616,9 @@ class DetailsViewModel @Inject constructor(
     private fun loadSources(episode: Episode?) {
         val c = content() ?: return
         sourcesJob?.cancel()
+        addonWaitJob?.cancel()
+        addonsPending = false
+        addonWaitOver = false
         updateContent { it.copy(sources = SourcesState.Loading) }
         var sourcesLogged = false
         sourcesJob = viewModelScope.launch {
@@ -652,7 +659,9 @@ class DetailsViewModel @Inject constructor(
                     }
                     val knownCached = debridCached + result.sources.filter { it.isCached }.map { it.infoHash.lowercase() }
                     val enriched = result.sources.map {
-                        if (it.resolveUrl == null) it.copy(isCached = it.infoHash.lowercase() in knownCached) else it
+                        val listed = it.infoHash.lowercase() in knownCached
+                        // El enlace de un addon sin marca de «listo» lo está si el mismo torrent ya consta en caché.
+                        it.copy(isCached = listed || (it.resolveUrl != null && it.isCached))
                     }
                     result to prioritizeSourcesUseCase(
                         enriched,
@@ -677,10 +686,30 @@ class DetailsViewModel @Inject constructor(
                         sourcesLogged = true
                         trace("sources_ready", "count=${sorted.size}")
                     }
+                    addonsPending = result.addonsPending
                     updateContent { it.copy(sources = SourcesState.Ready(sorted, result.unavailable, result.pending)) }
                     tryStartPendingPlayback()
                 }
         }
+    }
+
+    /**
+     * Con tres fuentes listas ya se puede empezar, pero los addons suelen tardar más que Torrentio y su fuente, aunque
+     * fuera mejor, nunca llegaba a tiempo. Se les da un margen corto, salvo que se siga con la fuente de la otra vez.
+     */
+    private fun waitForAddons(c: DetailsUiState.Content, ready: SourcesState.Ready): Boolean {
+        if (!addonsPending || addonWaitOver) return false
+        val key = downloadKey(c, c.selectedEpisode?.takeIf { c.isSeries })
+        val savedId = key?.let { watchProgress.get(it)?.sourceId }
+        if (savedId != null && ready.sources.any { it.id == savedId }) return false
+        if (addonWaitJob?.isActive != true) {
+            addonWaitJob = viewModelScope.launch {
+                delay(ADDON_WAIT_MS)
+                addonWaitOver = true
+                tryStartPendingPlayback()
+            }
+        }
+        return true
     }
 
     private fun tryStartPendingPlayback() {
@@ -689,6 +718,7 @@ class DetailsViewModel @Inject constructor(
         val ready = c.sources as? SourcesState.Ready ?: return
         val enoughCached = c.eligibleSources(ready.sources).count { it.isCached } >= MIN_CACHED_TO_START
         if (!enoughCached && ready.pending.isNotEmpty()) return
+        if (waitForAddons(c, ready)) return
         updateContent { it.copy(pendingPlay = false) }
         startPlayback(ready.sources, startIndex = 0, fromStart = pendingFromStart)
     }
@@ -843,5 +873,6 @@ class DetailsViewModel @Inject constructor(
         const val STARTUP_TRACE_TAG = "StartupTrace"
         const val MAX_QUEUE = 30
         const val MIN_CACHED_TO_START = 3
+        const val ADDON_WAIT_MS = 8_000L
     }
 }

@@ -128,4 +128,5 @@
     <string name="player_button_fit_zoom">ampliar</string>
     <string name="player_button_fit_stretch">estirar</string>
     <string name="player_buttons_hint">◀ ▶ elegir · OK pulsar · ▲ volver</string>
+    <string name="player_episodes_airs">Se estrena el %1$s</string>
 </resources>

@@ -5,6 +5,7 @@ import com.shieldstream.tv.data.repository.aioStreamBases
 import com.shieldstream.tv.data.repository.debridErrorMessage
 import com.shieldstream.tv.data.repository.isDebridError
 import com.shieldstream.tv.data.security.TokenStore
+import com.shieldstream.tv.domain.AddonStreamStatus
 import com.shieldstream.tv.domain.ApiService
 import com.shieldstream.tv.domain.SettingsRepository
 import com.shieldstream.tv.domain.SourceProvider
@@ -92,7 +93,7 @@ internal class AddonStreams(
                 id = if (s.infoHash != null) "${source.id}:%08x".format(link.hashCode()) else source.id,
                 resolveUrl = link,
                 debrid = label,
-                isCached = s.name.contains("⚡") || s.name.contains("+]"),
+                isCached = AddonStreamStatus.isReady(s.name, "${s.title} ${s.description.orEmpty()}", isTorrent = s.infoHash != null),
             )
         }
     }

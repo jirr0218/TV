@@ -9,6 +9,7 @@ import com.shieldstream.tv.domain.MyListChange
 import com.shieldstream.tv.domain.MyListEntry
 import com.shieldstream.tv.domain.MyListRepository
 import com.shieldstream.tv.domain.MyListSync
+import com.shieldstream.tv.domain.PendingListChanges
 import com.shieldstream.tv.domain.ProfileRepository
 import com.shieldstream.tv.model.MediaType
 import com.shieldstream.tv.domain.ScrobbleAction
@@ -69,6 +70,7 @@ class TraktRepositoryImpl @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
+    private val watchlistMutex = Mutex()
     private val tokenLocks = ConcurrentHashMap<String, Mutex>()
     private val scrobbleLocks = ConcurrentHashMap<String, Mutex>()
     private val syncPrefs = context.getSharedPreferences(TRAKT_SYNC_PREFS, Context.MODE_PRIVATE)
@@ -225,6 +227,7 @@ class TraktRepositoryImpl @Inject constructor(
 
     private suspend fun pull(profileId: String, force: Boolean) {
         val token = validToken(profileId) ?: return
+        flushWatchlist(profileId, token)
         val activities = client.get("/sync/last_activities", token)
         if (!activities.ok) throw TraktHttpException(activities.code)
         val marker = activities.body?.jsonObject?.string("all")
@@ -286,6 +289,7 @@ class TraktRepositoryImpl @Inject constructor(
             p.isResumable && key in previousRemote && key !in remotePlayback && key !in incoming && p.updatedAt < lastSync
         }.keys
 
+        val pendingBefore = pendingList(profileId)
         val remoteList = ArrayList<MyListEntry>()
         for ((kind, type, field) in listOf(Triple("movies", MediaType.MOVIE, "movie"), Triple("shows", MediaType.TV, "show"))) {
             for (element in getAllPages("/sync/watchlist/$kind", WATCHLIST_PAGE_LIMIT, token)) {
@@ -297,8 +301,13 @@ class TraktRepositoryImpl @Inject constructor(
         val remoteListKeys = remoteList.map { it.key }.toSet()
         val previousList = syncPrefs.getStringSet("wl_$profileId", null).orEmpty()
         val localList = myList.entries.value.map { it.key }.toSet()
-        val listAdded = remoteList.filter { it.key !in localList }
+        // Lo que Trakt aún no sabe manda sobre lo que dice: ni vuelve lo quitado aquí ni se va lo recién añadido.
+        val pendingNow = pendingList(profileId)
+        val removedHere = pendingBefore.removed + pendingNow.removed
+        val addedHere = pendingBefore.added + pendingNow.added
+        val listAdded = remoteList.filter { it.key !in localList && it.key !in removedHere }
         val listGone = MyListSync.removedRemotely(localList, previousList, remoteListKeys, local.keys + incoming.keys)
+            .filter { it !in addedHere }
 
         // Listas personales: si fallan, se queda lo que había y el resto de la sincronización sigue.
         val personalLists = runCatching { fetchPersonalLists(token) }
@@ -522,16 +531,42 @@ class TraktRepositoryImpl @Inject constructor(
         }.onFailure { Log.w(TAG, "Subida inicial fallida: ${it.message}") }
     }
 
+    /** Se apunta antes de enviarlo: si Trakt no responde, el cambio se vuelve a mandar en la siguiente sincronización. */
     private fun pushWatchlist(change: MyListChange) {
         val profileId = change.profileId
         if (session(profileId) == null) return
-        val path = if (change.added) "/sync/watchlist" else "/sync/watchlist/remove"
+        updatePending(profileId) { it.record(MyListEntry.keyOf(change.type, change.id), change.added) }
         scope.launch {
             val token = validToken(profileId) ?: return@launch
-            runCatching { client.post(path, watchlistBody(listOf(change.type to change.id)), token) }
-                .onSuccess { if (!it.ok) Log.w(TAG, "Watchlist $path: HTTP ${it.code}") }
-                .onFailure { Log.w(TAG, "Watchlist $path fallida: ${it.message}") }
+            flushWatchlist(profileId, token)
         }
+    }
+
+    private suspend fun flushWatchlist(profileId: String, token: String) = watchlistMutex.withLock {
+        val pending = pendingList(profileId)
+        for ((keys, added) in listOf(pending.added to true, pending.removed to false)) {
+            if (keys.isEmpty()) continue
+            val path = if (added) "/sync/watchlist" else "/sync/watchlist/remove"
+            val items = keys.mapNotNull { key ->
+                val type = MediaType.entries.firstOrNull { key.startsWith("${it.name}_") } ?: return@mapNotNull null
+                type to key.removePrefix("${type.name}_")
+            }
+            val code = runCatching { client.post(path, watchlistBody(items), token).code }
+                .onFailure { Log.w(TAG, "Watchlist $path fallida: ${it.message}") }
+                .getOrNull() ?: continue
+            if (code !in 200..299) Log.w(TAG, "Watchlist $path: HTTP $code")
+            // Un rechazo definitivo (p. ej. watchlist llena) no se arregla insistiendo.
+            val rejected = code in 400..499 && code !in RETRYABLE_CLIENT_ERRORS
+            if (code in 200..299 || rejected) updatePending(profileId) { it.confirm(keys, added) }
+        }
+    }
+
+    private fun pendingList(profileId: String) =
+        PendingListChanges(syncPrefs.getStringSet("wl_pending_$profileId", null).orEmpty().toSet())
+
+    @Synchronized
+    private fun updatePending(profileId: String, change: (PendingListChanges) -> PendingListChanges) {
+        syncPrefs.edit().putStringSet("wl_pending_$profileId", HashSet(change(pendingList(profileId)).raw)).apply()
     }
 
     private fun ratingBody(target: TraktRatingTarget, rating: Int?): JsonObject {
@@ -811,6 +846,7 @@ class TraktRepositoryImpl @Inject constructor(
         const val WATCHED_MOVIES_PAGE_LIMIT = 250
         const val WATCHED_SHOWS_PAGE_LIMIT = 100 // extended=progress está limitado a 100
         const val WATCHLIST_PAGE_LIMIT = 250
+        val RETRYABLE_CLIENT_ERRORS = setOf(401, 408, 429)
         const val MAX_PAGES = 400
         const val LIST_ITEMS_PAGE_LIMIT = 250
         const val MAX_PERSONAL_LISTS = 20

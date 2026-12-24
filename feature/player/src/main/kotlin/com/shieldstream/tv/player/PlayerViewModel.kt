@@ -44,6 +44,7 @@ import com.shieldstream.tv.media.VideoFormatInspector
 import androidx.media3.common.PlaybackException
 import com.shieldstream.tv.model.ExternalSubtitle
 import com.shieldstream.tv.model.PlaybackVideoInfo
+import com.shieldstream.tv.model.Quality
 import com.shieldstream.tv.model.SubtitleAppearance
 import com.shieldstream.tv.model.SubtitlePreference
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -898,6 +899,15 @@ class PlayerViewModel @Inject constructor(
             settings.deviceOptimization.first(),
             settings.maxBufferSeconds.first(),
             settings.seekThumbnails.first(),
+        ).let { base ->
+            val source = queueSnapshot.firstOrNull { it.id == currentSourceId }
+            val heavy = source != null && (source.quality == Quality.UHD_2160 || source.sizeBytes >= HEAVY_FILE_BYTES)
+            if (heavy) base.forHeavyVideo(playbackPolicies.capabilities.heapLimitBytes) else base
+        }
+        Log.i(
+            "PlayerVM",
+            "BUFFER_POLICY targetMb=${policy.targetBufferBytes / 1_048_576} backMs=${policy.backBufferMs} " +
+                "heapMb=${playbackPolicies.capabilities.heapLimitBytes / 1_048_576}",
         )
         if (!playbackVisible || generation != playerGeneration) return
         earlyPreparationPending = null
@@ -955,6 +965,15 @@ class PlayerViewModel @Inject constructor(
                     applyEqualizer(audioSessionId)
                 }
 
+                override fun onBandwidthEstimate(
+                    eventTime: AnalyticsListener.EventTime,
+                    totalLoadTimeMs: Int,
+                    totalBytesLoaded: Long,
+                    bitrateEstimate: Long,
+                ) {
+                    diagnostics.onBandwidth(bitrateEstimate)
+                }
+
                 override fun onDroppedVideoFrames(
                     eventTime: AnalyticsListener.EventTime,
                     droppedFrames: Int,
@@ -979,7 +998,7 @@ class PlayerViewModel @Inject constructor(
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_BUFFERING) {
-                        diagnostics.onBuffering(player.currentPosition)
+                        diagnostics.onBuffering(player.currentPosition, player.totalBufferedDuration)
                         watchStall(player)
                     } else {
                         stallJob?.cancel()
@@ -1156,6 +1175,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private companion object {
+        const val HEAVY_FILE_BYTES = 20L * 1024 * 1024 * 1024
         const val STALL_MS = 25_000L
         const val STALL_REWIND_MS = 3_000L
         const val MAX_STALL_RETRIES = 3

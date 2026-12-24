@@ -22,6 +22,16 @@ enum class AudioCodec(val label: String, private vararg val patterns: Regex) {
     PCM("PCM", Regex("(?i)(?<![a-z0-9])l?pcm(?![a-z])"));
 
     companion object {
+        /** Cuánta calidad de audio anuncia una fuente, de 0 (nada o básico) a 5 (sin pérdida y con objetos). */
+        fun qualityRank(codecs: Set<AudioCodec>): Int = when {
+            DTS_X in codecs || (DOLBY_ATMOS in codecs && DOLBY_TRUEHD in codecs) -> 5
+            DOLBY_TRUEHD in codecs || DTS_HD in codecs -> 4
+            DOLBY_ATMOS in codecs -> 3
+            DOLBY_DIGITAL_PLUS in codecs || DTS in codecs || FLAC in codecs || PCM in codecs -> 2
+            DOLBY_DIGITAL in codecs -> 1
+            else -> 0
+        }
+
         fun parse(text: String): Set<AudioCodec> = entries.filterTo(mutableSetOf()) { codec ->
             codec.patterns.any { it.containsMatchIn(text) }
         }

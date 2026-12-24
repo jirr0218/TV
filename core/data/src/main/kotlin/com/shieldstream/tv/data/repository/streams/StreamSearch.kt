@@ -89,7 +89,12 @@ internal class StreamSearch(
                     else -> section to texts.get(StringsR.string.data_no_sources_for_this)
                 }
             }.toMap()
-            return StreamResults(sources, unavailable, pending)
+            return StreamResults(
+                sources,
+                unavailable,
+                pending,
+                addonsPending = SourceProvider.AIOSTREAMS in providers && SourceProvider.AIOSTREAMS !in done,
+            )
         }
         send(snapshot())
         coroutineScope {

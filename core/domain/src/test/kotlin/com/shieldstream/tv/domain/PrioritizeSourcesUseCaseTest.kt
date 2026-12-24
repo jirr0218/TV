@@ -159,6 +159,17 @@ class PrioritizeSourcesUseCaseTest {
         assertEquals(Quality.HD_720, prioritize(listOf(unknown), setOf(HdrType.SDR)).single().quality)
     }
 
+    @Test
+    fun `with equal image the best audio wins over seeds`() {
+        val basic = source(id = "basic", quality = Quality.UHD_2160).copy(seeders = 900)
+        val atmos = source(id = "atmos", quality = Quality.UHD_2160).copy(
+            seeders = 5,
+            audioCodecs = com.shieldstream.tv.model.AudioCodec.parse("TrueHD Atmos"),
+        )
+
+        assertEquals(listOf("atmos", "basic"), prioritize(listOf(basic, atmos), setOf(HdrType.SDR)).map { it.id })
+    }
+
     private fun source(
         id: String,
         title: String = id,

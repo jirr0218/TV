@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.13] - Bambi
+
+- **Vídeo 4K:** más reserva por delante en archivos muy pesados, para reducir los cortes.
+- **Fuentes:** «Reproducir» espera a los addons de Stremio y, a igual imagen e idioma, elige el mejor audio.
+- **Dolby Vision:** ya no se confunde con Dolby Atmos o Dolby Digital.
+- **Panel de episodios:** los capítulos sin estrenar muestran su fecha.
+- **Mi lista:** los cambios que Trakt no recibe se reenvían más tarde.
+- **Próximos estrenos:** las series de «Mi lista» ya no se quedan fuera (arreglo de grodri99).
+
 ## [1.0.12] - Bambi
 
 - **Reproductor:** fila de botones debajo de la barra y panel de episodios con las temporadas desplegables.

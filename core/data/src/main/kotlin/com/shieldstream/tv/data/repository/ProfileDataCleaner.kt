@@ -36,6 +36,7 @@ class ProfileDataCleaner @Inject constructor(
             .remove("last_$profileId")
             .remove("remote_$profileId")
             .remove("wl_$profileId")
+            .remove("wl_pending_$profileId")
             .apply()
     }
 }

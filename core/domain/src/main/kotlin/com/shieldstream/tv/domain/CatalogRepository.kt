@@ -65,4 +65,6 @@ data class StreamResults(
     val sources: List<com.shieldstream.tv.model.StreamSource>,
     val unavailable: Map<String, String> = emptyMap(),
     val pending: Set<String> = emptySet(),
+    /** Los addons de Stremio del usuario aún no han respondido. */
+    val addonsPending: Boolean = false,
 )

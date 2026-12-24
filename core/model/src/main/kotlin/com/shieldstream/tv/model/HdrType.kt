@@ -8,12 +8,13 @@ enum class HdrType(val rank: Int, val label: String) {
     DOLBY_VISION(4, "Dolby Vision");
 
     companion object {
-        private val DV_REGEX = Regex("\\bdv\\b")
+        // «Dolby» a secas no vale: «Dolby Atmos» o «Dolby Digital» son audio y hacían pasar un HDR normal por DV.
+        private val DV_REGEX = Regex("(?<![a-z0-9])(dv|dovi|dolby[ ._-]*vision)(?![a-z0-9])")
 
         fun fromName(name: String?): HdrType {
             val n = name?.lowercase() ?: return SDR
             return when {
-                n.contains("dolby") || n.contains("profile 5") ||
+                n.contains("profile 5") ||
                     n.contains("profile 7") || n.contains("profile 8") ||
                     DV_REGEX.containsMatchIn(n) -> DOLBY_VISION
                 n.contains("hdr10+") || n.contains("hdr10plus") -> HDR10_PLUS

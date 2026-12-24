@@ -11,14 +11,20 @@ internal class PlaybackDiagnostics(
     private var bufferingStartedAtMs = TIME_UNSET
     private var reachedReady = false
     private var rebufferCount = 0
+    private var networkBps = 0L
 
-    fun onBuffering(positionMs: Long) {
+    /** Velocidad a la que está llegando el vídeo; sale en cada corte para saber si fue la red. */
+    fun onBandwidth(bitsPerSecond: Long) {
+        networkBps = bitsPerSecond
+    }
+
+    fun onBuffering(positionMs: Long, bufferedMs: Long = 0L) {
         if (bufferingStartedAtMs != TIME_UNSET) return
         bufferingStartedAtMs = now()
         Log.i(
             TAG,
             "${if (reachedReady) "REBUFFER" else "STARTUP"}_BUFFERING_START " +
-                "positionMs=$positionMs playbackMs=${elapsedMs()}",
+                "positionMs=$positionMs playbackMs=${elapsedMs()} bufferedMs=$bufferedMs networkMbps=${networkBps / 1_000_000}",
         )
     }
 
@@ -31,7 +37,7 @@ internal class PlaybackDiagnostics(
             Log.i(
                 TAG,
                 "REBUFFER_END count=$rebufferCount durationMs=$bufferingDurationMs " +
-                    "positionMs=$positionMs playbackMs=${elapsedMs()}",
+                    "positionMs=$positionMs playbackMs=${elapsedMs()} networkMbps=${networkBps / 1_000_000}",
             )
         } else if (!reachedReady) {
             Log.i(TAG, "STARTUP_READY playbackMs=${elapsedMs()}")

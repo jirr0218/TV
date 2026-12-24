@@ -33,7 +33,7 @@ internal fun TorrentioStreamDto.toStreamSource(item: CatalogItem): StreamSource?
         fileIdx = fileIdx,
         magnet = magnet,
         quality = Quality.fromName("$name $text"),
-        hdrType = HdrType.fromName("$name $text"),
+        hdrType = HdrType.fromName("$name $text ${fileName.orEmpty()}"),
         sizeBytes = parseSize(text),
         seeders = availability ?: parseSeeders(text),
         isCached = false,

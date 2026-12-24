@@ -1,5 +1,6 @@
 package com.shieldstream.tv.domain
 
+import com.shieldstream.tv.model.AudioCodec
 import com.shieldstream.tv.model.HdrType
 import com.shieldstream.tv.model.PreferredQuality
 import com.shieldstream.tv.model.withInferredQuality
@@ -12,7 +13,7 @@ class PrioritizeSourcesUseCase {
     /**
      * Orden de las fuentes, que es a la vez el de la lista de Fuentes y el de "Reproducir" (la primera es la que se
      * reproduce): en caché > decodificable por hardware > dentro de la [preferred] calidad preferida > resolución >
-     * HDR > (desempate) castellano, seeds y tamaño. Con [preferSpanish], el castellano va antes como grupo (ver
+     * HDR > (desempate) castellano, calidad del audio, seeds y tamaño. Con [preferSpanish], el castellano va antes como grupo (ver
      * [spanishFirst]); dentro de él también manda la calidad, no lo seguro que esté el detector de idioma.
      */
     operator fun invoke(
@@ -41,6 +42,7 @@ class PrioritizeSourcesUseCase {
                     .thenByDescending { it.quality.rank }
                     .thenByDescending { effectiveHdrRank(it.hdrType, supportedHdr) }
                     .thenByDescending { it.spanishAudioScore }
+                    .thenByDescending { AudioCodec.qualityRank(it.audioCodecs) }
                     .thenByDescending { it.seeders ?: 0 }
                     .thenByDescending { it.sizeBytes },
             )

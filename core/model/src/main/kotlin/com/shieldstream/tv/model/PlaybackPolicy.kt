@@ -40,7 +40,25 @@ data class PlaybackPolicy(
     val seekThumbnails: Boolean,
     val memoryProfile: MemoryProfile,
 ) {
+    /**
+     * Ajuste para vídeo muy pesado (4K, remux). Lo ya visto cuenta dentro de [targetBufferBytes]: a 65 Mbps, 15 s de
+     * búfer trasero ocupan los 112 MB enteros, ExoPlayer deja de cargar y el vídeo va sin reserva por rápida que sea
+     * la red. Aquí casi todo el espacio es para lo que viene, y algo más si el dispositivo tiene memoria.
+     */
+    fun forHeavyVideo(heapLimitBytes: Long): PlaybackPolicy = copy(
+        targetBufferBytes = maxOf(
+            targetBufferBytes,
+            when {
+                memoryProfile == MemoryProfile.CONSTRAINED -> 64 * MIB
+                heapLimitBytes >= 512L * MIB -> 160 * MIB
+                else -> targetBufferBytes
+            },
+        ),
+        backBufferMs = minOf(backBufferMs, HEAVY_BACK_BUFFER_MS),
+    )
+
     companion object {
+        private const val HEAVY_BACK_BUFFER_MS = 1_500
         private const val MIB = 1024 * 1024
         private const val CONSTRAINED_HEAP_LIMIT_BYTES = 256L * MIB
 
