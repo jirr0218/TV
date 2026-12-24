@@ -135,6 +135,11 @@ data class TvProfile(
     val notifications: Boolean = false,
     /** Audio y subtítulos recordados de cada serie. */
     val tracks: Map<String, String> = emptyMap(),
+    /** Los siguientes son null en copias hechas antes de que existieran. */
+    val kidsMaxAge: Int? = null,
+    val homeRowOrder: List<String>? = null,
+    val hiddenHomeRows: Set<String>? = null,
+    val subtitleHdrBrightness: Int? = null,
 )
 
 /** Leer y escribir el archivo: con contraseña, PBKDF2-HMAC-SHA256 + AES-GCM. */

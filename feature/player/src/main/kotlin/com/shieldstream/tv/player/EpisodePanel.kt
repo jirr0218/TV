@@ -96,7 +96,7 @@ class EpisodePanelViewModel @Inject constructor(
     private val holder: SelectedContentHolder,
     private val catalog: CatalogRepository,
     private val watchProgress: WatchProgressRepository,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
     private val item: CatalogItem? = holder.details.value?.item?.takeIf { it.type == MediaType.TV }
     private val parts = holder.playback.value?.progressKey?.split(':')?.takeIf { it.size == 4 && it[0] == "tv" }
@@ -164,6 +164,10 @@ class EpisodePanelViewModel @Inject constructor(
             episodes = episodes.getOrDefault(emptyList()),
         )
     }
+
+    /** Con «Ocultar spoilers», la miniatura de lo que aún no se ha empezado no se enseña. */
+    fun hidesStill(e: Episode, p: WatchProgress?): Boolean =
+        settings.currentExtras.hideSpoilers && !isCurrent(e) && p?.isWatched != true && (p?.fraction ?: 0f) < 0.01f
 
     fun isCurrent(e: Episode) = e.season == currentSeason && e.number == currentEpisode
 
@@ -310,11 +314,13 @@ private fun SeasonAccordion(
                 ) { episode ->
                     val current = viewModel.isCurrent(episode)
                     val upcoming = !current && NewEpisodes.isUpcoming(episode, today)
+                    val progress = viewModel.progress(episode)
                     EpisodeRow(
                         episode = episode,
                         current = current,
                         upcoming = upcoming,
-                        progress = viewModel.progress(episode),
+                        progress = progress,
+                        hideStill = viewModel.hidesStill(episode, progress),
                         glass = glass,
                         onClick = {
                             when {
@@ -405,6 +411,7 @@ private fun EpisodeRow(
     current: Boolean,
     upcoming: Boolean,
     progress: WatchProgress?,
+    hideStill: Boolean,
     glass: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -435,7 +442,7 @@ private fun EpisodeRow(
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color.White.copy(alpha = 0.14f)),
         ) {
-            episode.stillUrl?.let {
+            episode.stillUrl?.takeUnless { hideStill }?.let {
                 AsyncImage(
                     model = it,
                     contentDescription = null,

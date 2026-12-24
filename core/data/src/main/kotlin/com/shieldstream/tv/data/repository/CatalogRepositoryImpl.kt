@@ -73,13 +73,13 @@ class CatalogRepositoryImpl @Inject constructor(
     private val trakt: TraktClient? = null,
     /** Estreno en casa de las películas recientes (null en tests: solo se mira la fecha de cines). */
     private val releaseChecker: HomeReleaseChecker? = null,
-    /** Nota de IMDb de la ficha; null en tests. */
-    private val cinemeta: CinemetaClient? = null,
     /** Cambio dólar → euro para el presupuesto de la ficha; null en tests. */
     private val exchange: ExchangeRateClient? = null,
 ) : CatalogRepository {
 
+    private val ageRatings = AgeRatings(texts)
     private val kids: Boolean get() = profiles.active.value.kids
+    private val kidsMaxAge: Int get() = profiles.active.value.kidsMaxAge
 
     private class Cached(val at: Long, val value: Any)
     private val homeCache = ConcurrentHashMap<String, Cached>()
@@ -174,7 +174,7 @@ class CatalogRepositoryImpl @Inject constructor(
         cachedHome(baseKey, { c, k -> c.readFeatured(k) }, { c, k, v -> c.writeFeatured(k, v) }, load)
 
     override suspend fun getFeatured(filter: HomeFilter): List<FeaturedItem> {
-        val featured = if (kids) cachedFeatured("featured_kids_${filter.name}") { extras.kidsFeatured(filter) }
+        val featured = if (kids) cachedFeatured("featured_kids${kidsMaxAge}_${filter.name}") { extras.kidsFeatured(filter, kidsMaxAge) }
         else cachedFeatured("featured_${filter.name}") { extras.featured(filter) }
         if (!settings.onlyReleasedEnabled) return featured
         val today = todayIso()
@@ -186,8 +186,10 @@ class CatalogRepositoryImpl @Inject constructor(
 
     /** Quita lo que aún no se puede ver (Ajustes → «Solo lo ya estrenado»); la caché guarda todo y se filtra aquí. */
     private suspend fun List<CatalogRow>.onlyReleased(): List<CatalogRow> {
-        if (!settings.onlyReleasedEnabled) return this
-        return map { row -> row.copy(items = releasedItems(row.items)) }.filter { it.items.isNotEmpty() }
+        val rows = if (!settings.onlyReleasedEnabled) this
+        else map { row -> row.copy(items = releasedItems(row.items)) }.filter { it.items.isNotEmpty() }
+        // El Top 10 se corta aquí, después de quitar lo que solo está en cines: antes salían 8 títulos o menos.
+        return rows.map { row -> if (row.style == RowStyle.TOP10) row.copy(items = row.items.take(TOP_ROW_SIZE)) else row }
     }
 
     /**
@@ -243,17 +245,17 @@ class CatalogRepositoryImpl @Inject constructor(
             .associate { it.id to (it.initialPages?.coerceAtMost(pages) ?: pages) }
     }
 
-    override suspend fun loadMoreRow(filter: HomeFilter, rowId: String, page: Int, maxItems: Int): List<CatalogItem> {
-        if (page > MAX_ENDLESS_PAGES) return emptyList()
+    override suspend fun loadMoreRow(filter: HomeFilter, rowId: String, page: Int, maxItems: Int): List<CatalogItem>? {
+        if (page > MAX_ENDLESS_PAGES) return null
         // Filas de una categoría (Por años, Aclamadas…): tanda page - 1, sin repetir las de las otras filas.
         parseCategoryRowId(rowId)?.let { (category, index) ->
-            if (kids && category !in Category.KIDS_SAFE) return emptyList()
-            val items = extras.categoryRowPage(category, filter, index, step = page - 1)
+            if (kids && category !in Category.KIDS_SAFE) return null
+            val items = extras.categoryRowPage(category, filter, index, step = page - 1).ifEmpty { return null }
             return if (settings.onlyReleasedEnabled) releasedItems(items) else items
         }
         val spec = specsFor(filter, homePages(maxItems)).firstOrNull { it.id == rowId && it.style == RowStyle.POSTER }
-            ?: return emptyList()
-        val items = spec.load(page).filter { it.posterUrl != null }
+            ?: return null
+        val items = spec.load(page).ifEmpty { return null }.filter { it.posterUrl != null }
         return if (settings.onlyReleasedEnabled) releasedItems(items) else items
     }
 
@@ -264,7 +266,7 @@ class CatalogRepositoryImpl @Inject constructor(
     override suspend fun getHome(filter: HomeFilter, maxItems: Int): List<CatalogRow> {
         // Las páginas que hacen falta para llenar cada fila con el máximo elegido en Ajustes (20 por página).
         val pages = homePages(maxItems)
-        val rows = if (kids) cachedRows("home_kids_${filter.name}_p$pages") { loadHome(kidsRowsFor(filter, pages), pages) }
+        val rows = if (kids) cachedRows("home_kids${kidsMaxAge}_${filter.name}_p$pages") { loadHome(kidsRowsFor(filter, pages), pages) }
         else cachedRows("home_${filter.name}_p$pages") { loadHome(rowsFor(filter), pages) }
         return rows.onlyReleased()
     }
@@ -285,8 +287,7 @@ class CatalogRepositoryImpl @Inject constructor(
                             .flatten()
                             .distinctBy { it.type to it.id }
                             .filter { it.posterUrl != null }
-                        val limited = if (spec.style == RowStyle.TOP10) items.take(10) else items
-                        CatalogRow(spec.id, spec.title, limited, spec.style)
+                        CatalogRow(spec.id, spec.title, items, spec.style)
                     }.getOrNull()
                 }
             }
@@ -382,7 +383,7 @@ class CatalogRepositoryImpl @Inject constructor(
             mapOf(
                 "with_genres" to genres,
                 "certification_country" to "US",
-                "certification.lte" to "PG",
+                "certification.lte" to com.shieldstream.tv.model.KidsAge.usCertification(kidsMaxAge),
                 "include_adult" to "false",
                 "sort_by" to "popularity.desc",
             ) + extra,
@@ -418,22 +419,19 @@ class CatalogRepositoryImpl @Inject constructor(
         }
     }
 
-    /** Nota de IMDb y cambio a euros: van aparte de TMDB y se piden con la ficha ya en pantalla. */
-    override suspend fun getExtraFacts(details: CatalogDetails): DetailsFacts = coroutineScope {
-        val item = details.item
+    /** Cambio a euros del presupuesto: va aparte de TMDB y se pide con la ficha ya en pantalla. */
+    override suspend fun getExtraFacts(details: CatalogDetails): DetailsFacts {
         val facts = details.facts
-        val imdb = async {
-            item.imdbId?.let { imdbId -> withTimeoutOrNull(EXTRAS_TIMEOUT_MS) { cinemeta?.imdbRating(item.type, imdbId) } }
-        }
-        val needsMoney = facts.budget != null || facts.revenue != null
-        val rate = async { if (needsMoney) withTimeoutOrNull(EXTRAS_TIMEOUT_MS) { exchange?.usdToEur() } else null }
-        facts.copy(imdbRating = imdb.await() ?: facts.imdbRating, usdToEur = rate.await())
+        if (facts.budget == null && facts.revenue == null) return facts
+        return facts.copy(usdToEur = withTimeoutOrNull(EXTRAS_TIMEOUT_MS) { exchange?.usdToEur() })
     }
+
+    override suspend fun titleFacts(item: CatalogItem) = extras.titleFacts(item)
 
     override suspend fun getDetails(item: CatalogItem): CatalogDetails {
         val id = item.id.toIntOrNull() ?: return CatalogDetails(item)
         return if (item.type == MediaType.TV) {
-            val d = tmdb.tvDetails(id, key, append = "images,external_ids,translations,aggregate_credits,videos")
+            val d = tmdb.tvDetails(id, key, append = "images,external_ids,translations,aggregate_credits,videos,content_ratings")
             CatalogDetails(
                 item = item.copy(
                     imdbId = d.external_ids?.imdb_id ?: item.imdbId,
@@ -443,7 +441,8 @@ class CatalogRepositoryImpl @Inject constructor(
                 logoUrl = pickLogo(d.images),
                 originalTitle = englishTitle(d.translations) ?: d.original_name,
                 runtimeMinutes = d.episode_run_time.firstOrNull(),
-                genres = d.genres.map { it.name },
+                ageRating = ageRatings.tv(d.content_ratings),
+                genres = d.genres.map { tvGenreName(it.name) },
                 tagline = d.tagline?.takeIf { it.isNotBlank() },
                 seasons = d.seasons
                     .filter { it.season_number > 0 && it.episode_count > 0 }
@@ -461,9 +460,10 @@ class CatalogRepositoryImpl @Inject constructor(
                     companies = d.production_companies.filter { it.id > 0 && it.name.isNotBlank() }.map { CompanyRef(it.id, it.name) }.take(MAX_COMPANIES),
                     networks = d.networks.map { it.name }.filter { it.isNotBlank() }.take(MAX_FACTS),
                 ),
+                foreignTrailerKeys = d.videos.foreignTrailers(),
             )
         } else {
-            val d = tmdb.movieDetails(id, key, append = "images,translations,credits,videos")
+            val d = tmdb.movieDetails(id, key, append = "images,translations,credits,videos,release_dates")
             CatalogDetails(
                 item = item.copy(
                     imdbId = d.imdb_id ?: item.imdbId,
@@ -473,6 +473,7 @@ class CatalogRepositoryImpl @Inject constructor(
                 logoUrl = pickLogo(d.images),
                 originalTitle = englishTitle(d.translations) ?: d.original_title,
                 runtimeMinutes = d.runtime?.takeIf { it > 0 },
+                ageRating = ageRatings.movie(d.release_dates),
                 genres = d.genres.map { it.name },
                 tagline = d.tagline?.takeIf { it.isNotBlank() },
                 cast = d.credits?.cast.orEmpty().toPeople(),
@@ -480,6 +481,7 @@ class CatalogRepositoryImpl @Inject constructor(
                     .map { Person(it.id, it.name, null, it.profile_path?.let(TmdbImages::profile)) },
                 trailerKey = d.videos.trailers().firstOrNull(),
                 trailerKeys = d.videos.trailers(),
+                foreignTrailerKeys = d.videos.foreignTrailers(),
                 collection = d.belongs_to_collection?.takeIf { it.id > 0 }?.let { CollectionRef(it.id, it.name) },
                 facts = DetailsFacts(
                     releaseDate = d.release_date?.takeIf { it.isNotBlank() },
@@ -535,8 +537,13 @@ class CatalogRepositoryImpl @Inject constructor(
             Person(c.id, c.name, role, c.profile_path?.let(TmdbImages::profile))
         }
 
-    private fun TmdbVideosDto?.trailers(): List<String> = this?.results.orEmpty()
+    private fun TmdbVideosDto?.videoInfos(): List<VideoInfo> = this?.results.orEmpty()
         .map { VideoInfo(it.key, it.site, it.type, it.official, it.iso_639_1, it.iso_3166_1, it.name) }
+
+    private fun TmdbVideosDto?.foreignTrailers(): Set<String> =
+        Trailers.foreign(videoInfos(), trailers(), if (Lang.isEnglish) "en" else "es")
+
+    private fun TmdbVideosDto?.trailers(): List<String> = videoInfos()
         .let { Trailers.rank(it, if (Lang.isEnglish) "en" else "es") }
         .take(MAX_TRAILERS)
 
@@ -586,6 +593,21 @@ class CatalogRepositoryImpl @Inject constructor(
             knownFor = items,
         )
     }
+
+    override suspend fun similar(item: CatalogItem): List<CatalogItem> {
+        val id = item.id.toIntOrNull() ?: return emptyList()
+        val kind = if (item.type == MediaType.TV) "tv" else "movie"
+        suspend fun load(list: String) = tmdb.related(kind, id, list, key).results
+            .map { it.copy(media_type = it.media_type.ifBlank { kind }) }
+            .filter { !kids || it.genre_ids.any { g -> g in KIDS_GENRES } }
+            .mapNotNull { it.toCatalogItemOrNull() }
+            .filter { it.posterUrl != null && it.key != item.key }
+        val items = load("recommendations").ifEmpty { load("similar") }.distinctBy { it.key }
+        return if (settings.onlyReleasedEnabled) releasedItems(items) else items
+    }
+
+    override fun homeRowTitles(filter: HomeFilter): List<Pair<String, String>> =
+        specsFor(filter, pages = 1).map { it.id to it.title }
 
     private val itemCache = ConcurrentHashMap<String, CatalogItem>()
 
@@ -686,6 +708,7 @@ class CatalogRepositoryImpl @Inject constructor(
             stillUrl = still_path?.let { TmdbImages.still(it) },
             runtimeMinutes = runtime,
             airDate = air_date,
+            rating = vote_average.toFloat().takeIf { vote_count >= MIN_EPISODE_VOTES && it > 0f },
         )
     }
 
@@ -702,6 +725,8 @@ class CatalogRepositoryImpl @Inject constructor(
         private const val MAX_TRAKT_CHART_PAGES = 2
         val KIDS_GENRES = setOf(16, 10751, 10762)
         const val MAX_CAST = 20
+        /** Con menos votos la nota de un capítulo no dice nada. */
+        const val MIN_EPISODE_VOTES = 5
         const val MAX_TRAILERS = 8
         const val MAX_FACTS = 4
         const val MAX_COMPANIES = 6
@@ -715,6 +740,7 @@ private const val HOME_CACHE_MS = 30 * 60 * 1000L
 /** Hasta cuándo lo guardado en disco se enseña al abrir mientras se actualiza por detrás. */
 private const val HOME_STALE_MS = 24 * 60 * 60 * 1000L
 private const val TMDB_PAGE_SIZE = 20
+private const val TOP_ROW_SIZE = 10
 /** 5 páginas = 100 títulos, el máximo de "Elementos por fila de Inicio". */
 private const val MAX_HOME_PAGES = 5
 /** Tope del catálogo infinito: 50 páginas de 20 (1000 títulos) por fila. */

@@ -52,6 +52,8 @@ sealed interface MyListUiState {
         val filter: MyListFilter,
         val sort: MyListSort = MyListSort.RECENT,
         val hideCompleted: Boolean = false,
+        /** Hay títulos en la lista, pero no se han podido cargar (sin conexión). */
+        val unreachable: Boolean = false,
     ) : MyListUiState
     data class Content(
         val filter: MyListFilter,
@@ -115,7 +117,7 @@ class MyListViewModel @Inject constructor(
     private suspend fun load(query: MyListQuery): LoadAttempt<MyListUiState> {
         val current = query.controls
         val wanted = query.entries.filter { current.filter.accepts(it.type) }
-        val found = wanted.mapConcurrent(concurrency = 4) { entry ->
+        val result = wanted.mapConcurrent(concurrency = 4) { entry ->
             val status = if (entry.type == MediaType.TV) {
                 withTimeoutOrNull(8_000) { runCatching { episodeReleases.status(entry.id) }.getOrNull() }
             } else {
@@ -128,14 +130,15 @@ class MyListViewModel @Inject constructor(
                 runCatching { episodeReleases.isComplete(entry.id) }.getOrDefault(false)
             item?.let { LoadedMyListItem(it, entry.addedAt, status?.availableEpisodes.orEmpty(), complete) }
         }.filterNotNull()
-        val incomplete = found.size < wanted.size
-        val result = found.filterNot { it.complete }
+        val incomplete = result.size < wanted.size
+        val unreachable = wanted.isNotEmpty() && result.isEmpty()
+        val visible = result.filterNot { it.complete }
         val sorted = when (current.sort) {
-            MyListSort.NEW_FIRST -> result.sortedWith(
+            MyListSort.NEW_FIRST -> visible.sortedWith(
                 compareByDescending<LoadedMyListItem> { it.newEpisodes.size }.thenByDescending { it.addedAt },
             )
-            MyListSort.RECENT -> result.sortedByDescending { it.addedAt }
-            MyListSort.TITLE -> result.sortedBy { it.item.title.lowercase(Lang.locale) }
+            MyListSort.RECENT -> visible.sortedByDescending { it.addedAt }
+            MyListSort.TITLE -> visible.sortedBy { it.item.title.lowercase(Lang.locale) }
         }
         val sections = query.traktLists.mapNotNull { list ->
             val items = list.entries.filter { current.filter.accepts(it.type) }.mapConcurrent(concurrency = 4) { entry ->
@@ -146,7 +149,7 @@ class MyListViewModel @Inject constructor(
             items.takeIf { it.isNotEmpty() }?.let { MyListSection(list.id, list.name, it) }
         }
         if (sorted.isEmpty() && sections.isEmpty()) {
-            return LoadAttempt(MyListUiState.Empty(current.filter, current.sort, current.hideCompleted), incomplete)
+            return LoadAttempt(MyListUiState.Empty(current.filter, current.sort, current.hideCompleted, unreachable), incomplete)
         }
         val content = MyListUiState.Content(
             traktLists = sections,

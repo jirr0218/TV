@@ -28,6 +28,8 @@ data class DeviceCapabilities(
     val heapLimitBytes: Long,
     val hardwareVideoCodecs: Set<VideoCodec>,
     val supportedHdr: Set<HdrType>,
+    /** RAM de la caja. El límite de la app no basta: hay cajas de 1 o 2 GB que dicen dar 512 MB a cada app. */
+    val totalRamBytes: Long = Long.MAX_VALUE,
 )
 
 data class PlaybackPolicy(
@@ -45,10 +47,12 @@ data class PlaybackPolicy(
      * búfer trasero ocupan los 112 MB enteros, ExoPlayer deja de cargar y el vídeo va sin reserva por rápida que sea
      * la red. Aquí casi todo el espacio es para lo que viene, y algo más si el dispositivo tiene memoria.
      */
-    fun forHeavyVideo(heapLimitBytes: Long): PlaybackPolicy = copy(
+    fun forHeavyVideo(heapLimitBytes: Long, totalRamBytes: Long = Long.MAX_VALUE): PlaybackPolicy = copy(
         targetBufferBytes = maxOf(
             targetBufferBytes,
             when {
+                // Con 1 o 2 GB de RAM no se pide más, aunque Android diga que cabe: cerraría la app.
+                totalRamBytes <= MEDIUM_RAM_BYTES -> targetBufferBytes
                 memoryProfile == MemoryProfile.CONSTRAINED -> 64 * MIB
                 heapLimitBytes >= 512L * MIB -> 160 * MIB
                 else -> targetBufferBytes
@@ -62,7 +66,16 @@ data class PlaybackPolicy(
         private const val MIB = 1024 * 1024
         private const val CONSTRAINED_HEAP_LIMIT_BYTES = 256L * MIB
 
-        fun automatic(heapLimitBytes: Long): PlaybackPolicy = if (heapLimitBytes <= CONSTRAINED_HEAP_LIMIT_BYTES) {
+        /** Cajas de 1 y 1,5 GB (dicen algo menos de lo que llevan). */
+        private const val CONSTRAINED_RAM_BYTES = 1_600L * MIB
+
+        /** Cajas de 2 GB: búfer algo menor para que el sistema no cierre la app. */
+        private const val MEDIUM_RAM_BYTES = 2_300L * MIB
+        private const val MEDIUM_BUFFER_BYTES = 80 * MIB
+
+        fun automatic(heapLimitBytes: Long, totalRamBytes: Long = Long.MAX_VALUE): PlaybackPolicy = if (
+            heapLimitBytes <= CONSTRAINED_HEAP_LIMIT_BYTES || totalRamBytes <= CONSTRAINED_RAM_BYTES
+        ) {
             PlaybackPolicy(
                 minBufferSeconds = 30,
                 maxBufferSeconds = 40,
@@ -77,7 +90,7 @@ data class PlaybackPolicy(
             PlaybackPolicy(
                 minBufferSeconds = 50,
                 maxBufferSeconds = 80,
-                targetBufferBytes = 112 * MIB,
+                targetBufferBytes = if (totalRamBytes <= MEDIUM_RAM_BYTES) MEDIUM_BUFFER_BYTES else 112 * MIB,
                 bufferForPlaybackMs = 5_000,
                 bufferForPlaybackAfterRebufferMs = 10_000,
                 backBufferMs = 15_000,

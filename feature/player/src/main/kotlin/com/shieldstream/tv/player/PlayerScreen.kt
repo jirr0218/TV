@@ -1,5 +1,6 @@
 package com.shieldstream.tv.player
 
+import com.shieldstream.tv.ui.theme.AppShapes
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -121,6 +122,9 @@ fun PlayerScreen(
     val ratingPrompt by viewModel.ratingPrompt.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val skipPrompt by viewModel.skipPrompt.collectAsStateWithLifecycle()
+    val chapters by viewModel.chapters.collectAsStateWithLifecycle()
+    val audioDelayMs by viewModel.audioDelayMs.collectAsStateWithLifecycle()
+    val hdrVideo = videoInfo.isHdr()
     val texts = rememberTexts()
     LaunchedEffect(Unit) { viewModel.goNext.collect { onBack() } }
     // Reproductor externo: se espera a que vuelva para guardar por dónde se quedó (VLC y MX Player lo devuelven).
@@ -221,7 +225,20 @@ fun PlayerScreen(
             it.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || it.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
         } ?: false
     }
-    val thumbs = rememberSeekThumbnails(mediaUri, pqHdr, active = scrubbing)
+    val videoMime = remember(player, scrubbing) { player?.videoFormat?.sampleMimeType }
+    val thumbs = rememberSeekThumbnails(mediaUri, pqHdr, videoMime, active = scrubbing)
+
+    // Saltos de 10 s: al mantener la tecla solo se mueve la barra y se busca una vez, al soltar. Buscar en cada
+    // repetición (veinte por segundo) vaciaba el decodificador sin parar y congelaba las cajas lentas.
+    var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
+    var seekFromMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(pendingSeekMs) {
+        val target = pendingSeekMs ?: return@LaunchedEffect
+        delay(SEEK_COMMIT_MS)
+        player?.seekTo(target)
+        delay(SEEK_SETTLE_MS) // que la barra no vuelva un instante a donde estaba
+        pendingSeekMs = null
+    }
 
     // Bandas negras grabadas dentro de un vídeo 16:9 (remux): el reproductor no las ve, así que se miden en unos
     // fotogramas la primera vez que se pide Ampliar/Estirar con ese archivo y se amplía la superficie de vídeo.
@@ -256,7 +273,10 @@ fun PlayerScreen(
         letterboxScale = LetterboxDetector.measureScale(context, itemUri, pq, duration)
     }
     val barScale = if (frameIs16x9) letterboxScale ?: 1f else 1f
-    LaunchedEffect(player) { scrubMs = null }
+    LaunchedEffect(player) {
+        scrubMs = null
+        pendingSeekMs = null
+    }
 
     fun showControls() {
         controlsVisible = true
@@ -329,12 +349,16 @@ fun PlayerScreen(
             if (event.nativeKeyEvent.repeatCount == 0) onBack()
             return true
         }
+        // Con OK mantenido (o si se entra al vídeo sin soltarlo) llegan muchas pulsaciones: pausaba y seguía sin parar.
+        if (event.nativeKeyEvent.repeatCount > 0 && !tracksOpen && event.key in NO_REPEAT_KEYS) return true
         val p = player ?: return false
 
         fun seekDirectly(stepMs: Long) {
-            val duration = p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-            p.seekTo((p.currentPosition + stepMs).coerceIn(0L, duration))
-            seekFeedback = if (stepMs < 0) "« ${-stepMs / 1000} s" else "${stepMs / 1000} s »"
+            val from = pendingSeekMs ?: p.currentPosition.also { seekFromMs = it }
+            val target = seekTarget(from, stepMs, p.duration)
+            pendingSeekMs = target
+            val moved = (target - seekFromMs) / 1000
+            seekFeedback = if (moved < 0) "« ${-moved} s" else "$moved s »"
             showControls()
         }
 
@@ -400,14 +424,13 @@ fun PlayerScreen(
             return true
         }
         fun scrub(deltaMs: Long) {
-            val duration = p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
             val from = scrubMs ?: run {
                 resumeAfterScrub = p.playWhenReady
                 p.pause()
                 p.currentPosition
             }
             val snapped = Math.round((from + deltaMs).toDouble() / THUMB_SLOT_MS) * THUMB_SLOT_MS
-            scrubMs = snapped.coerceIn(0L, duration)
+            scrubMs = seekTarget(from, snapped - from, p.duration)
             showControls()
         }
         val target = scrubMs
@@ -527,6 +550,14 @@ fun PlayerScreen(
                     isFocusable = false
                 }
             }
+            // En pausa la pantalla dejaba de apagarse para siempre, con la imagen fija: a los minutos se deja descansar.
+            LaunchedEffect(playerView, playback.playWhenReady) {
+                playerView.keepScreenOn = true
+                if (!playback.playWhenReady) {
+                    delay(KEEP_AWAKE_PAUSED_MS)
+                    playerView.keepScreenOn = false
+                }
+            }
             // MediaSession estándar (#22): el sistema, los mandos y otras apps ven y controlan la reproducción.
             DisposableEffect(exoPlayer) {
                 val session = runCatching {
@@ -566,12 +597,12 @@ fun PlayerScreen(
                     }
                     val evaluating = (externalSubs as? ExternalSubsState.Results)?.evaluating == true
                     view.placeSubtitles(fullScreen = subtitleAppearance.screenEdge)
-                    view.subtitleView?.applySubtitleAppearance(subtitleAppearance)
+                    view.subtitleView?.applySubtitleAppearance(subtitleAppearance, hdrVideo)
                     view.subtitleView?.visibility = if (activeExternal != null || evaluating) View.GONE else View.VISIBLE
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-            activeExternal?.let { ExternalSubtitleOverlay(exoPlayer, it, subtitleTiming, subtitleAppearance) }
+            activeExternal?.let { ExternalSubtitleOverlay(exoPlayer, it, subtitleTiming, subtitleAppearance, hdrVideo) }
         }
 
         if (state == PlayerUiState.Playing) {
@@ -581,8 +612,11 @@ fun PlayerScreen(
                     videoInfo = videoInfo,
                     playback = playback,
                     scrubMs = scrubMs,
+                    pendingMs = pendingSeekMs,
                     thumbs = thumbs,
                     thumbnailsEnabled = thumbnailsEnabled,
+                    chapters = chapters,
+                    speed = playbackSpeed,
                     buttons = buttons,
                     focusedButton = focusedButton,
                     glass = glassButtons,
@@ -599,7 +633,7 @@ fun PlayerScreen(
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.55f), AppShapes.Small)
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                 )
             }
@@ -618,7 +652,7 @@ fun PlayerScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 40.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(AppShapes.Dialog)
                         .background(Color.Black.copy(alpha = 0.7f))
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                 )
@@ -654,6 +688,15 @@ fun PlayerScreen(
                     onAudioSelected = viewModel::rememberAudioLanguage,
                     onSubtitleSelected = viewModel::rememberSubtitleLanguage,
                     onSubtitlesOff = viewModel::rememberSubtitlesOff,
+                    audioDelayMs = audioDelayMs,
+                    onShiftAudioDelay = viewModel::shiftAudioDelay,
+                    chapters = chapters,
+                    onChapter = { chapter ->
+                        it.seekTo(chapter.startMs)
+                        tracksOpen = false
+                        showControls()
+                    },
+                    hdr = hdrVideo,
                 )
             }
         }
@@ -683,7 +726,7 @@ fun PlayerScreen(
                 }
             }
         }
-        if (state == PlayerUiState.Playing && !tracksOpen && !syncOpen) {
+        if (state == PlayerUiState.Playing && !tracksOpen && !syncOpen && !episodesOpen) {
             RatingCard(ratingPrompt, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = pillBottom))
         }
 
@@ -759,6 +802,22 @@ private fun PlayerPill(text: String, icon: ImageVector, fill: Float?, modifier: 
     }
 }
 
+/**
+ * A dónde lleva mover [from] en [step]. Hacia delante se queda unos segundos antes del final: llegar al final exacto
+ * daba el capítulo por visto y saltaba al siguiente (o cerraba el vídeo) sin querer.
+ */
+internal fun seekTarget(from: Long, step: Long, durationMs: Long): Long {
+    if (durationMs <= 0) return (from + step).coerceAtLeast(0L)
+    val last = maxOf(from.coerceAtMost(durationMs), durationMs - SEEK_END_MARGIN_MS)
+    return (from + step).coerceIn(0L, last.coerceAtLeast(0L))
+}
+
+private const val SEEK_END_MARGIN_MS = 5_000L
+private const val SEEK_COMMIT_MS = 300L
+private val NO_REPEAT_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar)
+private const val SEEK_SETTLE_MS = 450L
+private const val KEEP_AWAKE_PAUSED_MS = 5 * 60_000L
+
 private fun seekStepMs(repeatCount: Int): Long = when {
     repeatCount > 20 -> 60_000L
     repeatCount > 5 -> 30_000L
@@ -818,14 +877,18 @@ private fun ControlsOverlay(
     videoInfo: PlaybackVideoInfo?,
     playback: PlaybackState,
     scrubMs: Long?,
+    pendingMs: Long?,
     thumbs: SeekThumbnails?,
     thumbnailsEnabled: Boolean,
+    chapters: List<com.shieldstream.tv.media.mkv.MediaChapter>,
+    speed: Float,
     buttons: List<PlayerButton> = emptyList(),
     focusedButton: Int? = null,
     glass: Boolean = true,
     onButtonTap: (Int) -> Unit = {},
 ) {
-    val shownMs = scrubMs ?: playback.positionMs
+    val texts = rememberTexts()
+    val shownMs = scrubMs ?: pendingMs ?: playback.positionMs
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -860,7 +923,7 @@ private fun ControlsOverlay(
                 SeekThumbnailStrip(thumbs = thumbs, targetMs = scrubMs, durationMs = playback.durationMs)
                 Spacer(Modifier.height(18.dp))
             }
-            SeekBar(playback, shownMs)
+            SeekBar(playback, shownMs, chapters)
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -875,6 +938,16 @@ private fun ControlsOverlay(
                     color = Color.White,
                     style = MaterialTheme.typography.titleMedium,
                 )
+                chapterTitle(chapters, chapterIndexAt(chapters, shownMs), texts).takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text = "  ·  $it",
+                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 220.dp),
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = when {
@@ -892,6 +965,13 @@ private fun ControlsOverlay(
                     color = Color.White,
                     style = MaterialTheme.typography.titleMedium,
                 )
+                com.shieldstream.tv.ui.component.rememberEndsAt(((playback.durationMs - shownMs) / speed).toLong())?.let {
+                    Text(
+                        text = "  ·  " + localizedStringResource(StringsR.string.details_ends_at, it),
+                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
             if (buttons.isNotEmpty() && scrubMs == null) {
                 Spacer(Modifier.height(14.dp))
@@ -949,7 +1029,7 @@ internal fun seekFraction(ms: Long, durationMs: Long): Float? =
     if (durationMs > 0) (ms.toFloat() / durationMs).coerceIn(0f, 1f) else null
 
 @Composable
-private fun SeekBar(playback: PlaybackState, positionMs: Long) {
+private fun SeekBar(playback: PlaybackState, positionMs: Long, chapters: List<com.shieldstream.tv.media.mkv.MediaChapter>) {
     val played = seekFraction(positionMs, playback.durationMs)
     val buffered = seekFraction(playback.bufferedMs, playback.durationMs)
     BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp), contentAlignment = Alignment.CenterStart) {
@@ -957,6 +1037,12 @@ private fun SeekBar(playback: PlaybackState, positionMs: Long) {
         if (played != null && buffered != null) {
             Box(Modifier.fillMaxWidth(buffered).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.45f)))
             Box(Modifier.fillMaxWidth(played).height(4.dp).clip(RoundedCornerShape(2.dp)).background(AppColors.Accent))
+            // Un corte fino en la barra donde empieza cada capítulo.
+            chapters.drop(1).forEach { chapter ->
+                seekFraction(chapter.startMs, playback.durationMs)?.let { at ->
+                    Box(Modifier.offset(x = maxWidth * at - 1.dp).width(2.dp).height(4.dp).background(Color.Black.copy(alpha = 0.75f)))
+                }
+            }
             Box(
                 Modifier
                     .offset(x = maxWidth * played - 7.dp)
@@ -1008,13 +1094,15 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun PlaybackVideoInfo?.isHdr(): Boolean = this != null && hdrType != com.shieldstream.tv.model.HdrType.SDR
+
 /** Ajuste fino de los subtítulos con ◀ ▶ (antes 100 ms); ▼ ▲ siguen moviendo 1 s. */
 private const val SUBTITLE_FINE_STEP_MS = 50L
 
 /** Tarjeta discreta para puntuar en Trakt al terminar: no pausa ni tapa la imagen. */
 @Composable
 private fun RatingCard(state: RatingPromptState, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = AppShapes.Card
     val visible = state !is RatingPromptState.Hidden
     if (!visible) return
     Column(

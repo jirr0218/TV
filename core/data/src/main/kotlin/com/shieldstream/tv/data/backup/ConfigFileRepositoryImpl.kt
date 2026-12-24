@@ -15,6 +15,7 @@ import com.shieldstream.tv.domain.MyListEntry
 import com.shieldstream.tv.domain.ProfileRepository
 import com.shieldstream.tv.model.AppLanguage
 import com.shieldstream.tv.model.Lang
+import com.shieldstream.tv.model.KidsAge
 import com.shieldstream.tv.model.MediaType
 import com.shieldstream.tv.model.Profile
 import com.shieldstream.tv.model.ProfileTheme
@@ -129,6 +130,10 @@ class ConfigFileRepositoryImpl @Inject constructor(
                 hiddenShows = tracked("hidden_shows"),
                 notifications = tracking.getBoolean("notifications", false),
                 tracks = prefs("track_memory_${p.id}").all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap(),
+                kidsMaxAge = p.kidsMaxAge,
+                homeRowOrder = p.homeRowOrder,
+                hiddenHomeRows = p.hiddenHomeRows,
+                subtitleHdrBrightness = look.hdrBrightnessPercent,
             ),
         )
     }
@@ -217,7 +222,12 @@ class ConfigFileRepositoryImpl @Inject constructor(
             spanishOnlySources = tv?.spanishOnly ?: (settings.spanishOnly || info.kids),
             subtitlePreference = tv?.let { t -> SubtitlePreference.entries.firstOrNull { it.name == t.subtitlePreference } }
                 ?: base.subtitlePreference,
-            subtitleAppearance = (tv?.appearance() ?: settings.subtitleStyle.toAppearance()).normalized(),
+            subtitleAppearance = (tv?.appearance() ?: settings.subtitleStyle.toAppearance())
+                .copy(hdrBrightnessPercent = tv?.subtitleHdrBrightness ?: base.subtitleAppearance.hdrBrightnessPercent)
+                .normalized(),
+            kidsMaxAge = tv?.kidsMaxAge?.takeIf { it in KidsAge.OPTIONS } ?: base.kidsMaxAge,
+            homeRowOrder = tv?.homeRowOrder ?: base.homeRowOrder,
+            hiddenHomeRows = tv?.hiddenHomeRows ?: base.hiddenHomeRows,
             experimentalSubtitleSync = tv?.experimentalSubtitleSync ?: base.experimentalSubtitleSync,
             matchContentFrameRate = tv?.matchContentFrameRate ?: base.matchContentFrameRate,
         )
@@ -280,12 +290,12 @@ class ConfigFileRepositoryImpl @Inject constructor(
         val DEFAULT_NAMES = setOf("Principal", "Main")
 
         // Ajustes que sí viajan entre teles. Los del aparato (rendimiento, búfer, fondos en alta) se quedan en cada una.
-        val STRING_PREFS = setOf("catalog_provider", "preferred_quality", "video_fit", "debrid_service")
+        val STRING_PREFS = setOf("catalog_provider", "preferred_quality", "video_fit", "debrid_service", "backup_debrid", "app_skin")
         val BOOLEAN_PREFS = setOf(
             "intro_always", "search_qwerty", "auto_next_episode", "switch_from_picked_source",
-            "auto_skip_intro", "show_cast", "tracks_panel_card",
+            "auto_skip_intro", "show_cast", "tracks_panel_card", "hide_spoilers", "ask_rating",
         )
-        val INT_PREFS = setOf("home_row_item_limit")
+        val INT_PREFS = setOf("home_row_item_limit", "resume_rewind_seconds", "screensaver_minutes")
         val SET_PREFS = setOf(
             "source_providers_off", "source_excluded_qualities", "source_excluded_hdr_types", "source_excluded_audio_codecs",
         )

@@ -26,9 +26,11 @@ object UpNext {
             .mapNotNull { (key, progress) -> parse(key, progress) }
             .groupBy { it.showId }
             .values
-            .mapNotNull { episodes -> episodes.maxByOrNull { it.updatedAt } }
+            .mapNotNull { episodes -> episodes.maxWithOrNull(compareBy({ it.updatedAt }, { it.season }, { it.episode })) }
             .filter { candidate ->
-                all[WatchProgress.episodeKey(candidate.showId, candidate.season, candidate.episode)]?.isWatched == true
+                // A medias por segunda vez: ya sale en Seguir viendo.
+                all[WatchProgress.episodeKey(candidate.showId, candidate.season, candidate.episode)]
+                    ?.let { it.isWatched && !it.isResumable } == true
             }
             .sortedByDescending { it.updatedAt }
             .take(maxItems)
