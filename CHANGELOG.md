@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.15] - Bambi
+
+- **Se oía pero no se veía:** si el aparato no puede con el vídeo de una fuente, se pasa sola a la siguiente (y, si
+  fallan dos seguidas del mismo addon, a las de otro). El capítulo siguiente ya empieza con una de las que funcionan.
+
 ## [1.0.14] - Bambi
 
 - **Actualizado con el original (1.0.10 de grodri99):** temas, descargas nuevas, «Más como esto», filas de Inicio a tu

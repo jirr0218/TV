@@ -130,6 +130,19 @@ class SourceFailoverControllerTest {
         assertNull(fixture.controller.onSourceOpenError("IO_ERROR"))
     }
 
+    @Test
+    fun `without picture goes to the next source and then to another provider`() = runTest {
+        val fixture = Fixture(
+            listOf("a1" to "A", "a2" to "A", "a3" to "A", "b1" to "B").map { (id, provider) -> source(id = id).copy(provider = provider) },
+        )
+        fixture.controller.resolve(0).toList()
+        assertEquals(1, fixture.controller.onNoVideo()?.index)
+        fixture.controller.resolve(1).toList()
+        assertEquals(3, fixture.controller.onNoVideo()?.index)
+        fixture.controller.resolve(3).toList()
+        assertNull(fixture.controller.onNoVideo())
+    }
+
     private class Fixture(
         queue: List<StreamSource>,
         spanishOnly: Boolean = false,

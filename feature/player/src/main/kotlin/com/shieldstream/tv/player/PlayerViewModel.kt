@@ -314,6 +314,7 @@ class PlayerViewModel @Inject constructor(
     private var playbackRetries = 0
     private var stallJob: Job? = null
     private var stallRetries = 0
+    private var noVideoJob: Job? = null
 
     /** Por dónde seguir con un enlace del debrid recién renovado (null = no es una renovación). */
     private var renewedLinkPositionMs: Long? = null
@@ -987,6 +988,45 @@ class PlayerViewModel @Inject constructor(
      * [STALL_MS] así (y la fuente ya se había visto antes), se reabre unos segundos antes del punto actual, hasta
      * [MAX_STALL_RETRIES] veces seguidas; cada vez que vuelve a sonar se reinicia la cuenta.
      */
+    /** El archivo trae vídeo, pero ningún decodificador de este aparato lo admite: ExoPlayer pondría solo el audio. */
+    private fun videoUnsupported(tracks: Tracks): Boolean {
+        val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        return video.isNotEmpty() && video.none { group -> (0 until group.length).any { group.isTrackSupported(it, true) } }
+    }
+
+    /**
+     * Otras veces el decodificador dice que puede y no saca imagen (o el archivo no trae vídeo reconocible). Si tras
+     * unos segundos sonando no se ha pintado casi nada, se da la fuente por mala.
+     */
+    private fun watchNoVideo(player: ExoPlayer) {
+        if (noVideoJob?.isActive == true) return
+        noVideoJob = viewModelScope.launch {
+            delay(NO_VIDEO_MS)
+            if (_player.value !== player || !playbackVisible || !player.isPlaying) return@launch
+            val frames = player.videoDecoderCounters?.let {
+                it.ensureUpdated()
+                it.renderedOutputBufferCount
+            } ?: 0
+            if (frames < MIN_VIDEO_FRAMES) onNoVideo(player, "imágenes=$frames")
+        }
+    }
+
+    private fun onNoVideo(player: ExoPlayer, reason: String) {
+        noVideoJob?.cancel()
+        val formats = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+            .joinToString { Format.toLogString(it.getTrackFormat(0)) }
+        Log.w("PlayerVM", "NO_VIDEO $reason decodificador=${_videoInfo.value} pistas=[$formats] fuente=${playingFileName?.take(120)}")
+        val action = sourceFailover.onNoVideo()
+        // Elegida a mano: se vuelve a la lista diciendo por qué, no se cambia por otra sin preguntar.
+        if (action != null && playbackSnapshot?.manualPick != true) {
+            switchSource(player, action)
+            return
+        }
+        player.stop()
+        resolvedUrl = null
+        sourceFailed(texts.get(StringsR.string.player_source_without_video))
+    }
+
     private fun watchStall(player: ExoPlayer) {
         stallJob?.cancel()
         if (!sourceFailover.everPlayed) return // el arranque lo vigila el cambio de fuente
@@ -1205,6 +1245,7 @@ class PlayerViewModel @Inject constructor(
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) watchNoVideo(player) else noVideoJob?.cancel()
                     if (isPlaying) {
                         playbackRetries = 0
                         stallRetries = 0
@@ -1219,6 +1260,10 @@ class PlayerViewModel @Inject constructor(
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
+                    if (videoUnsupported(tracks)) {
+                        onNoVideo(player, "sin decodificador")
+                        return
+                    }
                     subtitleCoordinator.onTracksChanged(player, tracks)
                     applyRememberedAudio(player, tracks)
                     applyCastilianAudio(player, tracks)
@@ -1232,6 +1277,8 @@ class PlayerViewModel @Inject constructor(
 
             },
         )
+        noVideoJob?.cancel()
+        noVideoJob = null
         rememberedTracksApplied = false
         castilianAudioChecked = false
         player.setMediaItem(buildMediaItem(url), startPositionMs)
@@ -1330,6 +1377,8 @@ class PlayerViewModel @Inject constructor(
         const val DEFAULT_RATING = 8
         const val RATING_THANKS_MS = 2_500L
         const val RATING_WAIT_MS = 60_000L
+        const val NO_VIDEO_MS = 6_000L
+        const val MIN_VIDEO_FRAMES = 5
         const val MAX_NETWORK_RETRIES = 4
         const val NETWORK_RETRY_MS = 3_000L
         const val LINK_RENEWAL_GAP_MS = 5 * 60_000L

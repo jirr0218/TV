@@ -148,6 +148,23 @@ internal class SourceFailoverController(
         )
     }
 
+    private var noVideoProvider: String? = null
+
+    /**
+     * La fuente suena pero no se ve (este aparato no puede con su vídeo): la siguiente de la lista. Si ya son dos
+     * seguidas del mismo buscador o addon, se salta a otro distinto, que las suyas suelen venir todas igual.
+     */
+    fun onNoVideo(): SourceFailoverAction.SwitchSource? {
+        val provider = queue.getOrNull(queueIndex)?.provider
+        val repeated = provider != null && provider == noVideoProvider
+        noVideoProvider = provider
+        val rest = queueIndex + 1 until queue.size
+        val next = (if (repeated) rest.firstOrNull { queue[it].provider != provider } else null) ?: rest.firstOrNull() ?: return null
+        lastQueueError = texts.get(StringsR.string.player_source_without_video)
+        allNotCached = false
+        return SourceFailoverAction.SwitchSource(next, texts.get(StringsR.string.player_no_video_trying_another_source))
+    }
+
     fun onSourceOpenError(errorCodeName: String): SourceFailoverAction.SwitchSource? {
         if (everPlayed || queueIndex + 1 >= queue.size) return null
         lastQueueError = texts.get(StringsR.string.player_source_open_error, errorCodeName)
