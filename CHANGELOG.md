@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.16] - Bambi
+
+- **Mejor imagen a igual resolución:** «Reproducir» tiene en cuenta el tipo de copia (REMUX, BluRay, WEB-DL, WEBRip,
+  HDTV). En 4K, un REMUX cuenta como un BluRay, para evitar tirones.
+- **Tamaño:** hasta 1080p, entre copias iguales se elige la más grande antes que la que tiene más semillas.
+
 ## [1.0.15] - Bambi
 
 - **Se oía pero no se veía:** si el aparato no puede con el vídeo de una fuente, se pasa sola a la siguiente (y, si

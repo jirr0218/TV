@@ -89,7 +89,7 @@ class PrioritizeSourcesUseCaseTest {
     @Test
     fun `spanish first puts castellano ahead of cached sources in other languages`() {
         val english4k = source(id = "en4k", title = "Movie.2024.2160p.WEB-DL", quality = Quality.UHD_2160)
-        val castellano = source(id = "cast", title = "Movie.2024.1080p.Castellano")
+        val castellano = source(id = "cast", title = "Movie.2024.1080p.Castellano.WEB-DL")
         val spanish = source(id = "spa", title = "Movie.2024.1080p.Spanish.WEB-DL")
         val uncachedCastellano = source(id = "cast-uncached", title = "Movie 2024 720p [Castellano]", isCached = false)
         val latino = source(id = "lat", title = "Movie.2024.1080p.Latino")
@@ -168,6 +168,42 @@ class PrioritizeSourcesUseCaseTest {
         )
 
         assertEquals(listOf("atmos", "basic"), prioritize(listOf(basic, atmos), setOf(HdrType.SDR)).map { it.id })
+    }
+
+    @Test
+    fun `with the same resolution the better release type goes first`() {
+        val gb = 1_000_000_000L
+        val sources = listOf(
+            source(id = "tv", title = "Show.S01E01.1080p.HDTV.x264").copy(sizeBytes = 9 * gb),
+            source(id = "webSmall", title = "Show.S01E01.1080p.WEB-DL.H264").copy(sizeBytes = 2 * gb, seeders = 900),
+            source(id = "webBig", title = "Show.S01E01.1080p.WEB-DL.H264").copy(sizeBytes = 4 * gb, seeders = 1),
+            source(id = "bluray", title = "Show.S01E01.1080p.BluRay.x264").copy(sizeBytes = gb),
+            source(id = "remux", title = "Show.S01E01.1080p.BluRay.REMUX.AVC"),
+            source(id = "uhd", title = "Show.S01E01.2160p.WEBRip", quality = Quality.UHD_2160),
+        )
+
+        assertEquals(
+            listOf("uhd", "remux", "bluray", "webBig", "webSmall", "tv"),
+            prioritize(sources, setOf(HdrType.SDR)).map { it.id },
+        )
+    }
+
+    @Test
+    fun `in 4K a remux and the biggest file get no advantage`() {
+        val remux = source(id = "remux", title = "Film.2160p.UHD.BluRay.REMUX", quality = Quality.UHD_2160)
+            .copy(sizeBytes = 80_000_000_000, seeders = 5)
+        val encode = source(id = "encode", title = "Film.2160p.UHD.BluRay.x265", quality = Quality.UHD_2160)
+            .copy(sizeBytes = 20_000_000_000, seeders = 50)
+
+        assertEquals(listOf("encode", "remux"), prioritize(listOf(remux, encode), setOf(HdrType.SDR)).map { it.id })
+    }
+
+    @Test
+    fun `the size of a whole season pack does not count`() {
+        val pack = source(id = "pack").copy(sizeBytes = 60_000_000_000, seasonPack = true)
+        val episode = source(id = "episode").copy(sizeBytes = 3_000_000_000)
+
+        assertEquals(listOf("episode", "pack"), prioritize(listOf(pack, episode), setOf(HdrType.SDR)).map { it.id })
     }
 
     private fun source(

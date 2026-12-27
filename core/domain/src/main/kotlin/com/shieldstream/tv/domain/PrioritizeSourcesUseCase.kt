@@ -3,6 +3,8 @@ package com.shieldstream.tv.domain
 import com.shieldstream.tv.model.AudioCodec
 import com.shieldstream.tv.model.HdrType
 import com.shieldstream.tv.model.PreferredQuality
+import com.shieldstream.tv.model.Quality
+import com.shieldstream.tv.model.ReleaseType
 import com.shieldstream.tv.model.withInferredQuality
 import com.shieldstream.tv.model.SpanishAudio
 import com.shieldstream.tv.model.StreamSource
@@ -13,7 +15,8 @@ class PrioritizeSourcesUseCase {
     /**
      * Orden de las fuentes, que es a la vez el de la lista de Fuentes y el de "Reproducir" (la primera es la que se
      * reproduce): en caché > decodificable por hardware > dentro de la [preferred] calidad preferida > resolución >
-     * HDR > (desempate) castellano, calidad del audio, seeds y tamaño. Con [preferSpanish], el castellano va antes como grupo (ver
+     * HDR > tipo de copia ([ReleaseType]) > (desempate) castellano, calidad del audio, tamaño y seeds (en 4K, seeds y
+     * tamaño: la más pesada es la que más tirones puede dar). Con [preferSpanish], el castellano va antes como grupo (ver
      * [spanishFirst]); dentro de él también manda la calidad, no lo seguro que esté el detector de idioma.
      */
     operator fun invoke(
@@ -24,7 +27,7 @@ class PrioritizeSourcesUseCase {
         preferSpanish: Boolean = false,
         preferred: PreferredQuality = PreferredQuality.DV_4K,
     ): List<StreamSource> {
-        val sorted = sources
+        val candidates = sources
             .filterNot {
                 it.videoCodec == VideoCodec.AV1 && AV1_4K.containsMatchIn(it.title) &&
                     !it.title.contains("1080p", ignoreCase = true) && VideoCodec.AV1 !in hardwareVideoCodecs
@@ -35,14 +38,19 @@ class PrioritizeSourcesUseCase {
                         (source.videoCodec == null || source.videoCodec !in hardwareVideoCodecs),
                 )
             }
+        // Una vez por fuente y no en cada comparación: son varias expresiones regulares y puede haber cientos.
+        val releaseRank = candidates.associate { it.id to ReleaseType.rankOf(it) }
+        val sorted = candidates
             .sortedWith(
                 compareByDescending<StreamSource> { if (preferCached) it.isCached else true }
                     .thenBy { it.softwareDecode }
                     .thenByDescending { preferred.allows(it) }
                     .thenByDescending { it.quality.rank }
                     .thenByDescending { effectiveHdrRank(it.hdrType, supportedHdr) }
+                    .thenByDescending { releaseRank.getValue(it.id) }
                     .thenByDescending { it.spanishAudioScore }
                     .thenByDescending { AudioCodec.qualityRank(it.audioCodecs) }
+                    .thenByDescending { sizeForQuality(it) }
                     .thenByDescending { it.seeders ?: 0 }
                     .thenByDescending { it.sizeBytes },
             )
@@ -71,7 +79,17 @@ class PrioritizeSourcesUseCase {
             othersUncached
     }
 
+    /** Tamaño para desempatar: en 4K no cuenta, ni el de un pack del que solo se sabe lo que ocupa entero. */
+    private fun sizeForQuality(source: StreamSource): Long = when {
+        source.quality == Quality.UHD_2160 -> 0
+        source.seasonPack && source.sizeBytes > MAX_EPISODE_BYTES -> 0
+        else -> source.sizeBytes
+    }
+
     private companion object {
+        /** Más que esto no es un capítulo a 1080p, sino la temporada entera. */
+        const val MAX_EPISODE_BYTES = 12_000_000_000L
+
         /** Cuántas en castellano sin caché se prueban antes que una en otro idioma que sí está en caché. */
         const val SPANISH_UNCACHED_FIRST = 3
 
