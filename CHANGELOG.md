@@ -65,8 +65,6 @@
 - **Traspaso por código:** «Llevar Bambi a otro dispositivo» queda oculto en Ajustes.
 - Las actualizaciones se buscan en este repositorio.
 
-## [1.0.10 de grodri99] - Bambi
-
 ## [1.0.12 de grodri99] - Bambi
 
 ### Arreglado
@@ -143,7 +141,7 @@
 - **Ajustes:** «Reparto y equipo» pasa a Apariencia, la muestra de cada tema enseña el Inicio nuevo y varios textos dicen lo
   que hace ahora cada opción.
 
-## [1.0.10] - Bambi
+## [1.0.10 de grodri99] - Bambi
 
 - **Temas de la app:** Bambi (el de siempre), OLED (negro puro) y Cristal (bordes de cristal, botones de píldora y menú
   flotante), en Ajustes → Apariencia o desde el móvil. Cambia al momento y respeta el color de cada perfil.

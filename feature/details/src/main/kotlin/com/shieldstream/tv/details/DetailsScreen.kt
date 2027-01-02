@@ -477,7 +477,7 @@ private fun DetailsContent(
                     ),
                 )
             }
-            if (state.details.facts.hasTable || state.details.originalTitle?.isNotBlank() == true) {
+            if (shownRows >= ALL_ROWS && (state.details.facts.hasTable || state.details.originalTitle?.isNotBlank() == true)) {
                 Spacer(Modifier.height(28.dp))
                 FactsSection(state.details, onOpenCompany = onOpenCompany, enabled = interactive)
             }

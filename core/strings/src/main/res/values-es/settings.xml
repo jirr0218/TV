@@ -129,8 +129,8 @@
     <string name="settings_intro_always_summary">Activado: sale cada vez que abres Bambi. Desactivado: solo al arrancar la app o cuando hay que volver a cargar el Inicio y las carátulas (tras más de 30 minutos fuera).</string>
     <string name="settings_appearance">Apariencia</string>
     <string name="settings_skin">Tema de la app</string>
-    <string name="settings_skin_summary">Se ve al momento en toda la app. Clásico es el diseño de antes, con carátulas verticales. El color de acento sigue siendo el de tu perfil.</string>
-    <string name="settings_skin_bambi">Bambi</string>
+    <string name="settings_skin_summary">Se ve al momento en toda la app. Clásico es el diseño de siempre, con carátulas verticales; los demás llevan el nuevo, con carátulas horizontales. El color de acento sigue siendo el de tu perfil.</string>
+    <string name="settings_skin_bambi">Bambi (diseño nuevo)</string>
     <string name="settings_skin_oled">OLED</string>
     <string name="settings_skin_glass">Cristal</string>
     <string name="settings_skin_classic">Clásico</string>

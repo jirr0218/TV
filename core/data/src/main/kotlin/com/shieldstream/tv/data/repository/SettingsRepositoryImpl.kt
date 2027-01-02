@@ -74,7 +74,24 @@ class SettingsRepositoryImpl @Inject constructor(
         introAlwaysFlow.value = enabled
     }
 
-    private val skinFlow = MutableStateFlow(com.shieldstream.tv.model.AppSkin.fromName(prefs.getString(KEY_SKIN, null)))
+    /**
+     * Sin elegir nada, el diseño de siempre ([AppSkin.CLASSIC][com.shieldstream.tv.model.AppSkin.CLASSIC]). Antes ese
+     * diseño se guardaba como «Bambi», que ahora es el nuevo: la primera vez se pasa a Clásico.
+     */
+    private fun storedSkin(): com.shieldstream.tv.model.AppSkin {
+        val saved = prefs.getString(KEY_SKIN, null)
+        val classic = com.shieldstream.tv.model.AppSkin.CLASSIC
+        val renamed = prefs.getBoolean(KEY_SKIN_RENAMED, false)
+        if (!renamed) prefs.edit().putBoolean(KEY_SKIN_RENAMED, true).apply()
+        if (saved == null) return classic
+        if (!renamed && saved == com.shieldstream.tv.model.AppSkin.BAMBI.name) {
+            prefs.edit().putString(KEY_SKIN, classic.name).apply()
+            return classic
+        }
+        return com.shieldstream.tv.model.AppSkin.fromName(saved)
+    }
+
+    private val skinFlow = MutableStateFlow(storedSkin())
     override val skin: Flow<com.shieldstream.tv.model.AppSkin> = skinFlow
     override val currentSkin: com.shieldstream.tv.model.AppSkin get() = skinFlow.value
 
@@ -474,6 +491,7 @@ class SettingsRepositoryImpl @Inject constructor(
         const val KEY_SEEK_THUMBNAILS = "seek_thumbnails"
         const val KEY_LIGHTWEIGHT_UI = "lightweight_ui"
         const val KEY_SKIN = "app_skin"
+        const val KEY_SKIN_RENAMED = "app_skin_classic_split"
         const val KEY_SOFT_BACKDROPS = "soft_backdrops"
         const val KEY_INTRO_ALWAYS = "intro_always"
         const val KEY_HIGH_RES_BACKDROPS = "high_res_backdrops"

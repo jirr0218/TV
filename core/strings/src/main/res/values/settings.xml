@@ -130,7 +130,7 @@
     <string name="settings_appearance">Appearance</string>
     <string name="settings_skin">App theme</string>
     <string name="settings_skin_summary">The whole app updates right away. Classic is the previous design, with upright posters. The accent colour is still your profile\'s.</string>
-    <string name="settings_skin_bambi">Bambi</string>
+    <string name="settings_skin_bambi">Bambi (new design)</string>
     <string name="settings_skin_oled">OLED</string>
     <string name="settings_skin_glass">Glass</string>
     <string name="settings_skin_classic">Classic</string>

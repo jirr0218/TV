@@ -184,7 +184,11 @@ class SettingsRepositoryImplTest {
     }
 
     @Test
-    fun `app skin is Bambi by default and survives a restart`() = runTest {
+    fun `app skin is classic by default and survives a restart`() = runTest {
+        assertEquals(com.shieldstream.tv.model.AppSkin.CLASSIC, repository().currentSkin)
+
+        // Elegir el diseño nuevo se respeta al volver a abrir.
+        repository().setSkin(com.shieldstream.tv.model.AppSkin.BAMBI)
         assertEquals(com.shieldstream.tv.model.AppSkin.BAMBI, repository().currentSkin)
 
         repository().setSkin(com.shieldstream.tv.model.AppSkin.GLASS)
