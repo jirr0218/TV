@@ -109,6 +109,7 @@ class TokenStore @Inject constructor(
             ApiService.SUBDL -> SUBDL_KEY
             ApiService.OPENSUBTITLES -> OPENSUBTITLES_KEY
             ApiService.MDBLIST -> "mdblist_key"
+            ApiService.TRAKT -> "trakt_client_id"
             ApiService.AIOSTREAMS -> "aiostreams_url"
             ApiService.TORBOX -> "torbox_key"
             ApiService.PREMIUMIZE -> "premiumize_key"

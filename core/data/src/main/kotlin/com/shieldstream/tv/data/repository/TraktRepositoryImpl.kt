@@ -86,6 +86,9 @@ class TraktRepositoryImpl @Inject constructor(
 
     init {
         scope.launch {
+            credentials.changes.collect { forgetOtherAppSessions() }
+        }
+        scope.launch {
             profiles.active.distinctUntilChangedBy { it.id }.drop(1).collect {
                 playbackIds.clear()
                 _lists.value = readLists(it.id)
@@ -770,10 +773,20 @@ class TraktRepositoryImpl @Inject constructor(
 
     // ------------------------------------------------------------------ tokens
 
-    private fun session(profileId: String): TraktSession? =
+    private fun session(profileId: String): TraktSession? = storedSession(profileId)?.takeIf { credentials.owns(it.clientId) }
+
+    private fun storedSession(profileId: String): TraktSession? =
         tokens.getSecret(TraktSession.storeKey(profileId))?.let { raw ->
             runCatching { json.decodeFromString(TraktSession.serializer(), raw) }.getOrNull()
         }
+
+    /** Al cambiar de aplicación de Trakt, las sesiones de la otra ya no sirven: el perfil vuelve a salir sin conectar. */
+    private fun forgetOtherAppSessions() {
+        profiles.profiles.value.forEach { profile ->
+            val stored = storedSession(profile.id) ?: return@forEach
+            if (!credentials.owns(stored.clientId)) forget(profile.id)
+        }
+    }
 
     private fun saveSession(profileId: String, body: JsonObject, username: String) {
         val createdAt = body.long("created_at")?.times(1000) ?: System.currentTimeMillis()
@@ -782,6 +795,7 @@ class TraktRepositoryImpl @Inject constructor(
             refreshToken = body.string("refresh_token").orEmpty(),
             expiresAt = createdAt + (body.long("expires_in") ?: DEFAULT_EXPIRES_S) * 1000,
             username = username,
+            clientId = credentials.clientId,
         )
         tokens.setSecret(TraktSession.storeKey(profileId), json.encodeToString(TraktSession.serializer(), session))
     }

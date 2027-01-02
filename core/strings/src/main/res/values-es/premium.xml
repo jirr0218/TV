@@ -44,4 +44,10 @@
     <string name="settings_ask_rating">Pedir la nota al terminar</string>
     <string name="settings_ask_rating_summary">Al acabar una película o una serie, una tarjeta en el reproductor para puntuarla en Trakt.</string>
     <string name="downloads_disk_full">No queda sitio para descargar</string>
+    <string name="service_title_trakt">Trakt (tu propia aplicación)</string>
+    <string name="service_client_id">Client ID</string>
+    <string name="service_where_trakt">developer.trakt.tv/apps (gratis). Redirect URI: urn:ietf:wg:oauth:2.0:oob</string>
+    <string name="service_used_trakt">Conectar tu cuenta de Trakt sin que nadie te invite. Después, conecta Trakt en tu perfil</string>
+    <string name="data_trakt_client_ok">Ya puedes conectar Trakt en tu perfil</string>
+    <string name="data_trakt_client_invalid">Trakt no reconoce ese Client ID. Cópialo otra vez de la página de tu aplicación.</string>
 </resources>

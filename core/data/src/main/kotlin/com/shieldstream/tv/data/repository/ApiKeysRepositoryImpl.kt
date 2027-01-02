@@ -24,11 +24,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MediaType.Companion.toMediaType
 import java.io.IOException
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -77,6 +81,7 @@ class ApiKeysRepositoryImpl @Inject constructor(
                 ApiService.SUBDL -> checkSubDl(key)
                 ApiService.OPENSUBTITLES -> checkOpenSubtitles(key)
                 ApiService.MDBLIST -> checkMdbList(key)
+                ApiService.TRAKT -> checkTrakt(key)
                 ApiService.AIOSTREAMS -> checkAioStreams(key)
                 ApiService.ALLDEBRID -> checkAllDebrid(key)
                 // TorBox se comprueba con su propia API (Bambi ya resuelve con ella), no a través de Torrentio.
@@ -264,6 +269,23 @@ class ApiKeysRepositoryImpl @Inject constructor(
                 return KeyCheck.Invalid(message ?: texts.get(StringsR.string.data_invalid_key))
             }
             return KeyCheck.Valid()
+        }
+    }
+
+    /** Trakt solo da un código de inicio de sesión si la aplicación existe. El código no se usa. */
+    private fun checkTrakt(clientId: String): KeyCheck {
+        val body = JsonObject(mapOf("client_id" to JsonPrimitive(clientId))).toString()
+        val request = Request.Builder()
+            .url("https://auth.trakt.tv/oauth/device/code")
+            .header("User-Agent", "Bambi/1.0 (Android TV)")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        return http.client.newCall(request).execute().use { response ->
+            when {
+                response.isSuccessful -> KeyCheck.Valid(texts.get(StringsR.string.data_trakt_client_ok))
+                response.code in 400..404 -> KeyCheck.Invalid(texts.get(StringsR.string.data_trakt_client_invalid))
+                else -> KeyCheck.Invalid(texts.get(StringsR.string.data_service_http_error, response.code))
+            }
         }
     }
 

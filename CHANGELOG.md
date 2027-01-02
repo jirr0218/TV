@@ -10,7 +10,8 @@
 - **Omitir y Siguiente episodio:** ya no tapan la barra, y en los créditos OK es pausa; ▲ marca el botón y OK lo pulsa.
 - **Subtítulos descargados:** el ajuste a mano se recuerda para los siguientes capítulos de la serie.
 - **Al encender la tele,** el vídeo que estaba puesto se queda en pausa.
-- **Trakt:** el inicio de sesión usa la dirección nueva, obligatoria desde febrero de 2027.
+- **Trakt:** el inicio de sesión usa la dirección nueva, obligatoria desde febrero de 2027, y cada uno puede poner el
+  Client ID de su propia aplicación de Trakt en Ajustes, sin límite de personas.
 
 ## [1.0.15] - Bambi
 

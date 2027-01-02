@@ -105,6 +105,8 @@ data class TraktSession(
     val refreshToken: String,
     val expiresAt: Long,
     val username: String,
+    /** Aplicación de Trakt con la que se abrió; vacío = la de Bambi (sesiones de versiones anteriores). */
+    val clientId: String = "",
 ) {
     companion object {
         fun storeKey(profileId: String) = "trakt_$profileId"

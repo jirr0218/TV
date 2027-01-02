@@ -13,6 +13,7 @@ val ApiService.titleResource: Int
         ApiService.OPENSUBTITLES -> R.string.service_title_opensubtitles
         ApiService.AIOSTREAMS -> R.string.service_title_aiostreams
         ApiService.MDBLIST -> R.string.service_title_mdblist
+        ApiService.TRAKT -> R.string.service_title_trakt
         ApiService.TORBOX -> R.string.service_title_torbox
         ApiService.PREMIUMIZE -> R.string.service_title_premiumize
         ApiService.ALLDEBRID -> R.string.service_title_alldebrid
@@ -26,6 +27,7 @@ val ApiService.keyNameResource: Int
         ApiService.REAL_DEBRID -> R.string.service_api_token
         ApiService.TMDB -> R.string.service_api_key_v3
         ApiService.AIOSTREAMS -> R.string.service_manifest_url
+        ApiService.TRAKT -> R.string.service_client_id
         else -> R.string.service_api_key
     }
 
@@ -38,6 +40,7 @@ val ApiService.whereToGetResource: Int
         ApiService.OPENSUBTITLES -> R.string.service_where_opensubtitles
         ApiService.AIOSTREAMS -> R.string.service_where_aiostreams
         ApiService.MDBLIST -> R.string.service_where_mdblist
+        ApiService.TRAKT -> R.string.service_where_trakt
         ApiService.TORBOX -> R.string.service_where_torbox
         ApiService.PREMIUMIZE -> R.string.service_where_premiumize
         ApiService.ALLDEBRID -> R.string.service_where_alldebrid
@@ -54,6 +57,7 @@ val ApiService.usedForResource: Int
         ApiService.OPENSUBTITLES -> R.string.service_used_opensubtitles
         ApiService.AIOSTREAMS -> R.string.service_used_aiostreams
         ApiService.MDBLIST -> R.string.service_used_mdblist
+        ApiService.TRAKT -> R.string.service_used_trakt
         else -> R.string.service_used_torrentio
     }
 

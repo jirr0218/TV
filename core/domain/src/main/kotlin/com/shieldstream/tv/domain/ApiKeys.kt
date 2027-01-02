@@ -30,6 +30,11 @@ enum class ApiService(
         url = "https://mdblist.com/preferences/",
         required = false,
     ),
+    /** Client ID de una aplicación de Trakt propia; sin él se usa la de Bambi (ver [TraktCredentials]). */
+    TRAKT(
+        url = "https://developer.trakt.tv/apps",
+        required = false,
+    ),
     AIOSTREAMS(
         url = "https://aiostreams.elfhosted.com/stremio/configure",
         required = false,
