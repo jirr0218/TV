@@ -46,7 +46,7 @@
     <string name="service_title_trakt">Trakt (your own app)</string>
     <string name="service_client_id">Client ID</string>
     <string name="service_where_trakt">developer.trakt.tv/apps (free). Redirect URI: urn:ietf:wg:oauth:2.0:oob</string>
-    <string name="service_used_trakt">Connect your Trakt account without an invitation. Then connect Trakt in your profile</string>
+    <string name="service_used_trakt">Connect your Trakt account without an invitation. Then connect Trakt in your profile. Bambi uses Trakt but is not endorsed or certified by Trakt.</string>
     <string name="data_trakt_client_ok">You can now connect Trakt in your profile</string>
     <string name="data_trakt_client_invalid">Trakt doesn\'t recognise that Client ID. Copy it again from your app\'s page.</string>
 </resources>

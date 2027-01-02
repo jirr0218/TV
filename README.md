@@ -216,6 +216,9 @@ Cada perfil puede enlazar **su propia cuenta de [Trakt](https://trakt.tv)** con 
 - Recomendaciones hechas a tu medida.
 - Si Trakt no responde, Bambi sigue funcionando con su progreso local.
 
+Bambi uses Trakt but is not endorsed or certified by Trakt. (Bambi usa Trakt, pero Trakt no lo avala ni certifica.)
+Qué datos se usan: [PRIVACY.md](PRIVACY.md).
+
 ### Episodios y estrenos
 
 - Pestaña **Episodios** con lo que ha salido y lo que sale en los **próximos 30 días** de las series que sigues.

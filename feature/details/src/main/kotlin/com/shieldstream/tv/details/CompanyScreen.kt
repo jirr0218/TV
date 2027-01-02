@@ -42,6 +42,7 @@ import com.shieldstream.tv.model.CatalogItem
 import com.shieldstream.tv.model.CompanyDetails
 import com.shieldstream.tv.strings.R as StringsR
 import com.shieldstream.tv.strings.localizedStringResource
+import com.shieldstream.tv.ui.component.CardFacts
 import com.shieldstream.tv.ui.component.ProvideMinimalScroll
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +62,7 @@ class CompanyViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val catalog: CatalogRepository,
 ) : ViewModel() {
+    internal val cardFacts = CardFacts { catalog.titleFacts(it) }
     private val id: Int = savedState.get<String>("id")?.toIntOrNull() ?: 0
     private val _state = MutableStateFlow<CompanyUiState>(CompanyUiState.Loading)
     val state: StateFlow<CompanyUiState> = _state.asStateFlow()
@@ -89,13 +91,13 @@ fun CompanyScreen(
                 color = Color.White,
                 modifier = Modifier.align(Alignment.Center),
             )
-            is CompanyUiState.Ready -> CompanyContent(s.details, onOpenItem)
+            is CompanyUiState.Ready -> CompanyContent(s.details, viewModel.cardFacts, onOpenItem)
         }
     }
 }
 
 @Composable
-private fun CompanyContent(details: CompanyDetails, onOpenItem: (CatalogItem) -> Unit) {
+private fun CompanyContent(details: CompanyDetails, facts: CardFacts, onOpenItem: (CatalogItem) -> Unit) {
     val firstRow = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -135,12 +137,12 @@ private fun CompanyContent(details: CompanyDetails, onOpenItem: (CatalogItem) ->
             Spacer(Modifier.height(32.dp))
             if (details.movies.isNotEmpty()) {
                 SectionTitle(localizedStringResource(StringsR.string.person_movies))
-                PosterStrip(details.movies, onOpenItem, modifier = Modifier.focusRequester(firstRow))
+                PosterStrip(details.movies, facts, onOpenItem, modifier = Modifier.focusRequester(firstRow))
                 Spacer(Modifier.height(16.dp))
             }
             if (details.shows.isNotEmpty()) {
                 SectionTitle(localizedStringResource(StringsR.string.person_shows))
-                PosterStrip(details.shows, onOpenItem, modifier = if (details.movies.isEmpty()) Modifier.focusRequester(firstRow) else Modifier)
+                PosterStrip(details.shows, facts, onOpenItem, modifier = if (details.movies.isEmpty()) Modifier.focusRequester(firstRow) else Modifier)
             }
             if (details.movies.isEmpty() && details.shows.isEmpty()) {
                 Text(
