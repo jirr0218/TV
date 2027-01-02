@@ -57,7 +57,7 @@ class TraktClient @Inject constructor(
     private suspend fun call(path: String, method: String, body: String?, token: String?): TraktResponse =
         withContext(Dispatchers.IO) {
             val request = Request.Builder()
-                .url(BASE + path)
+                .url(hostFor(path) + path)
                 .method(method, body?.toRequestBody(JSON_TYPE))
                 .apply { if (token != null) header("Authorization", "Bearer $token") }
                 .build()
@@ -75,6 +75,12 @@ class TraktClient @Inject constructor(
 
     companion object {
         private const val BASE = "https://api.trakt.tv"
+
+        /** Desde el 1 de febrero de 2027, Trakt solo garantiza iniciar y renovar la sesión en esta dirección. */
+        private const val AUTH_BASE = "https://auth.trakt.tv"
+
+        internal fun hostFor(path: String): String = if (path.startsWith("/oauth/")) AUTH_BASE else BASE
+
         private val JSON_TYPE = "application/json".toMediaType()
 
         fun parseDate(raw: String?): Long? {

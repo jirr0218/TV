@@ -39,6 +39,10 @@ object SourceMemory {
         return score
     }
 
+    /** [source] es del mismo grupo y tipo que la recordada: la que se elegiría para seguir con la serie. */
+    fun matches(source: StreamSource, signature: String?): Boolean =
+        !signature.isNullOrBlank() && score(source, signature) >= MIN_SCORE
+
     /**
      * Sube al principio la fuente más parecida a la recordada, solo si comparte grupo de release y se puede empezar
      * ya ([usable]: en caché o enlace directo). Si no, el orden queda igual.

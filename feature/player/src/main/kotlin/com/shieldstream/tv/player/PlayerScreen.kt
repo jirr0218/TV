@@ -71,6 +71,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -202,6 +203,14 @@ fun PlayerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: android.content.Intent?) = viewModel.onScreenOff()
+        }
+        context.registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+
     val playback = rememberPlaybackState(player)
     var controlsVisible by remember { mutableStateOf(true) }
     var interactions by remember { mutableIntStateOf(0) }
@@ -276,6 +285,8 @@ fun PlayerScreen(
     LaunchedEffect(player) {
         scrubMs = null
         pendingSeekMs = null
+        // De vuelta en pausa: se ven los controles, para que no parezca que se ha quedado colgado.
+        if (player != null && viewModel.startPaused) controlsVisible = true
     }
 
     fun showControls() {
@@ -285,6 +296,8 @@ fun PlayerScreen(
 
     /** Botón con el foco en la fila de debajo de la barra; `null` = el foco está en la barra (◀ ▶ buscan). */
     var focusedButton by remember { mutableStateOf<Int?>(null) }
+    /** Alto de la barra y los botones, medido: lo flotante se pone encima, tenga el tamaño que tenga. */
+    var controlsHeightPx by remember { mutableIntStateOf(0) }
     LaunchedEffect(controlsVisible) { if (!controlsVisible) focusedButton = null }
 
     LaunchedEffect(controlsVisible, interactions, playback.isPlaying, focusedButton) {
@@ -309,6 +322,24 @@ fun PlayerScreen(
     }
     val skipVisible = skipPrompt is SkipPromptUiState.Showing && (!skipExpired || controlsVisible) &&
         nextUp !is NextUpUiState.Showing
+
+    // Botón flotante (omitir o siguiente episodio): el foco lo lleva el reproductor, como en la fila de abajo.
+    val pill = when {
+        nextUp is NextUpUiState.Showing -> PlayerPillKind.NEXT
+        skipVisible -> PlayerPillKind.SKIP
+        else -> null
+    }
+    var pillFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(pill) { pillFocused = false }
+    val pillSelected = isPillSelected(pill, pillFocused, controlsVisible)
+    fun pressPill() {
+        when (pill) {
+            PlayerPillKind.NEXT -> viewModel.playNextNow()
+            PlayerPillKind.SKIP -> viewModel.skipSegment()
+            null -> Unit
+        }
+        pillFocused = false
+    }
 
     val glassButtons by episodePanel.glass.collectAsStateWithLifecycle()
     val buttons = buildList {
@@ -415,13 +446,14 @@ fun PlayerScreen(
                 okKey -> { viewModel.saveRating(); return true }
             }
         }
-        if (okKey && nextUp is NextUpUiState.Showing && scrubMs == null && !syncOpen) {
-            viewModel.playNextNow()
-            return true
-        }
-        if (okKey && skipVisible && scrubMs == null && !syncOpen) {
-            viewModel.skipSegment()
-            return true
+        // Omitir o siguiente episodio: OK solo lo pulsa si está marcado; si no, pausa como siempre. ▲ lo marca.
+        if (pill != null && scrubMs == null) {
+            when {
+                okKey && pillSelected -> { pressPill(); return true }
+                event.key == Key.DirectionUp && !pillFocused -> { pillFocused = true; showControls(); return true }
+                event.key == Key.DirectionDown && pillFocused -> { pillFocused = false; showControls(); return true }
+                event.key == Key.DirectionLeft || event.key == Key.DirectionRight -> pillFocused = false
+            }
         }
         fun scrub(deltaMs: Long) {
             val from = scrubMs ?: run {
@@ -620,6 +652,7 @@ fun PlayerScreen(
                     buttons = buttons,
                     focusedButton = focusedButton,
                     glass = glassButtons,
+                    onBottomHeight = { controlsHeightPx = it },
                     onButtonTap = { index ->
                         buttons.getOrNull(index)?.onClick?.invoke()
                         showControls()
@@ -712,17 +745,20 @@ fun PlayerScreen(
             )
         }
 
-        val pillBottom by animateDpAsState(if (controlsVisible) 116.dp else 48.dp, label = "pillBottom")
+        val aboveControls = with(androidx.compose.ui.platform.LocalDensity.current) { controlsHeightPx.toDp() }
+            .let { if (it > 0.dp) it - CONTROLS_FADE + 14.dp else 176.dp }
+        val pillBottom by animateDpAsState(if (controlsVisible) aboveControls else 48.dp, label = "pillBottom")
         val pillModifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = pillBottom)
-        if (state == PlayerUiState.Playing && !tracksOpen && !episodesOpen) {
+        // Mientras se busca con las miniaturas no se enseña: OK salta a ese punto.
+        if (state == PlayerUiState.Playing && !tracksOpen && !episodesOpen && scrubMs == null) {
             (nextUp as? NextUpUiState.Showing)?.let { next ->
                 val target = if (next.secondsLeft <= NEXT_FILL_SECONDS) 1f - next.secondsLeft / NEXT_FILL_SECONDS.toFloat() else 0f
                 val fill by animateFloatAsState(target, animationSpec = tween(500, easing = LinearEasing), label = "nextFill")
-                PlayerPill(localizedStringResource(StringsR.string.player_next_episode), AppIcons.SkipNext, fill, pillModifier)
+                PlayerPill(localizedStringResource(StringsR.string.player_next_episode), AppIcons.SkipNext, fill, pillSelected, ::pressPill, pillModifier)
             }
             if (skipVisible) {
                 (skipPrompt as? SkipPromptUiState.Showing)?.let { skip ->
-                    PlayerPill(skip.label, AppIcons.FastForward, null, pillModifier)
+                    PlayerPill(skip.label, AppIcons.FastForward, null, pillSelected, ::pressPill, pillModifier)
                 }
             }
         }
@@ -778,27 +814,57 @@ fun PlayerScreen(
     }
 }
 
+/** Degradado de encima de la barra: no cuenta como ocupado. */
+private val CONTROLS_FADE = 60.dp
+
+internal enum class PlayerPillKind { NEXT, SKIP }
+
+/**
+ * Si OK pulsa el botón flotante. «Siguiente episodio» hay que marcarlo antes con ▲: quien quería pausar en los créditos
+ * se iba al capítulo siguiente. «Omitir» sale ya marcado, salvo con los controles a la vista, donde OK es pausa.
+ */
+internal fun isPillSelected(pill: PlayerPillKind?, focused: Boolean, controlsVisible: Boolean): Boolean = when (pill) {
+    null -> false
+    PlayerPillKind.NEXT -> focused
+    PlayerPillKind.SKIP -> focused || !controlsVisible
+}
+
 private const val NEXT_FILL_SECONDS = 10
 private const val SKIP_VISIBLE_MS = 10_000L
 private const val SLOW_BUFFER_MS = 8_000L
 
 @Composable
-private fun PlayerPill(text: String, icon: ImageVector, fill: Float?, modifier: Modifier = Modifier) {
+private fun PlayerPill(
+    text: String,
+    icon: ImageVector,
+    fill: Float?,
+    selected: Boolean,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(50)
+    val content = if (selected) Color.Black else Color.White
+    val press by androidx.compose.runtime.rememberUpdatedState(onTap)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(shape)
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(if (selected) Color.White else Color.Black.copy(alpha = 0.62f))
             .drawBehind {
-                if (fill != null && fill > 0f) drawRect(Color.White.copy(alpha = 0.28f), size = size.copy(width = size.width * fill))
+                if (fill != null && fill > 0f) drawRect(content.copy(alpha = 0.28f), size = size.copy(width = size.width * fill))
             }
             .border(1.5.dp, Color.White.copy(alpha = 0.9f), shape)
+            .pointerInput(Unit) { detectTapGestures(onTap = { press() }) }
             .padding(start = 14.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        // Sin marcar, la flecha dice cómo llegar a él con el mando.
+        if (!selected) {
+            Text("▲", color = content.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.width(8.dp))
+        }
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+        Text(text, color = content, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
     }
 }
 
@@ -885,6 +951,7 @@ private fun ControlsOverlay(
     buttons: List<PlayerButton> = emptyList(),
     focusedButton: Int? = null,
     glass: Boolean = true,
+    onBottomHeight: (Int) -> Unit = {},
     onButtonTap: (Int) -> Unit = {},
 ) {
     val texts = rememberTexts()
@@ -916,8 +983,9 @@ private fun ControlsOverlay(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .onSizeChanged { if (scrubMs == null) onBottomHeight(it.height) }
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-                .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 32.dp),
+                .padding(start = 48.dp, end = 48.dp, top = CONTROLS_FADE, bottom = 32.dp),
         ) {
             if (scrubMs != null) {
                 SeekThumbnailStrip(thumbs = thumbs, targetMs = scrubMs, durationMs = playback.durationMs)

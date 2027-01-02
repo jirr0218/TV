@@ -76,6 +76,9 @@ internal class SubtitleCoordinator(
     private val forceAudioSync: () -> Boolean = { false },
     /** Huella del archivo para buscar subtítulos hechos para él (van a tiempo sin sincronizar). */
     private val videoHash: suspend (url: String) -> VideoHash? = { null },
+    /** Desfase que se puso a mano en otro capítulo a un subtítulo como este (0 = ninguno). */
+    private val rememberedOffset: (ExternalSubtitle) -> Long = { 0L },
+    private val saveOffset: (ExternalSubtitle, Long) -> Unit = { _, _ -> },
 ) {
     private var cachedHash: Pair<String, VideoHash?>? = null
 
@@ -285,6 +288,7 @@ internal class SubtitleCoordinator(
         val timing = _subtitleTiming.value.let { it.copy(offsetMs = it.offsetMs + deltaMs) }
         _subtitleTiming.value = timing
         _syncStatus.value = SyncStatus.Manual(timing)
+        currentExternal?.let { saveOffset(it, timing.offsetMs) }
     }
 
     fun autoSyncNow() {
@@ -445,19 +449,26 @@ internal class SubtitleCoordinator(
         )
     }
 
-    /** Pone el subtítulo descargado en pantalla ya, sin desfase, mientras se calcula la sincronía. */
+    /**
+     * Pone el subtítulo descargado en pantalla ya, mientras se calcula la sincronía, con el desfase que se le puso a mano
+     * en el capítulo anterior (si lo hay). Si la sincronía no sale, se queda así.
+     */
     private fun show(candidate: PendingCandidate) {
         currentExternal = candidate.item
         _activeExternal.value = candidate.active
-        _subtitleTiming.value = SubtitleTiming()
+        _subtitleTiming.value = startTiming(candidate.item)
         _externalSubs.value = ExternalSubsState.Attached(candidate.active.label)
     }
+
+    /** El hecho para este mismo archivo ya va a tiempo. */
+    private fun startTiming(item: ExternalSubtitle) =
+        SubtitleTiming(offsetMs = if (item.hashMatch) 0L else rememberedOffset(item))
 
     private fun attachWithoutSync(candidate: PendingCandidate) {
         pendingCandidate = null
         currentExternal = candidate.item
         _activeExternal.value = candidate.active
-        _subtitleTiming.value = SubtitleTiming()
+        _subtitleTiming.value = startTiming(candidate.item)
         _syncStatus.value = SyncStatus.Off
         _externalSubs.value = ExternalSubsState.Attached(candidate.active.label)
         notify(texts.get(StringsR.string.player_subtitles_attached, candidate.active.label))

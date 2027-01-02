@@ -358,12 +358,25 @@ class PlayerViewModel @Inject constructor(
         rememberedExternal = { seriesMemoryKey()?.let(trackMemory::externalSubtitle) },
         speechReader = PlayerSpeechReader(media3Factory.context, media3Factory.dataSourceFactory),
         videoHash = { url -> OpenSubtitlesHash.read(media3Factory.dataSourceFactory, url) },
+        rememberedOffset = { item ->
+            seriesMemoryKey()?.let { key -> offsetSignature(item)?.let { trackMemory.subtitleOffset(key, it) } } ?: 0L
+        },
+        saveOffset = { item, offset ->
+            seriesMemoryKey()?.let { key -> offsetSignature(item)?.let { trackMemory.saveSubtitleOffset(key, it, offset) } }
+        },
         forceAudioSync = {
             val ctx = media3Factory.context
             ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
                 java.io.File(ctx.cacheDir, "force_audio_sync").exists()
         },
     )
+
+    /** Clase de vídeo y de subtítulo: con las dos iguales, el desfase de un capítulo suele valer para el siguiente. */
+    private fun offsetSignature(item: ExternalSubtitle): String? {
+        val source = queueSnapshot.firstOrNull { it.id == currentSourceId } ?: return null
+        return com.shieldstream.tv.model.SourceMemory.signature(source) + "#" +
+            com.shieldstream.tv.model.ExternalSubtitleMemory.signature(item)
+    }
 
     /** Clave de la serie para recordar el subtítulo externo de un capítulo a otro (solo series). */
     private fun seriesMemoryKey(): String? = trackMemoryKey?.takeIf { mediaSnapshot?.type == com.shieldstream.tv.model.MediaType.TV }
@@ -700,7 +713,7 @@ class PlayerViewModel @Inject constructor(
     private fun checkSpanishAudio(player: ExoPlayer, tracks: Tracks) {
         when (val action = sourceFailover.checkSpanishAudio(player.playbackState, tracks)) {
             SourceFailoverAction.Ignored -> Unit
-            SourceFailoverAction.AudioAccepted -> if (spanishOnly) player.play()
+            SourceFailoverAction.AudioAccepted -> if (spanishOnly && !startPaused) player.play()
             is SourceFailoverAction.Notice -> _notice.value = action.message
             is SourceFailoverAction.FatalError -> {
                 player.stop()
@@ -940,8 +953,21 @@ class PlayerViewModel @Inject constructor(
         watchProgress.save(key, duration, duration, currentSourceId)
     }
 
+    /**
+     * Al volver de tener la tele apagada o la app en segundo plano, el vídeo se queda en pausa donde iba hasta que se le
+     * da a seguir: se ponía solo en marcha nada más encenderla.
+     */
+    var startPaused = false
+        private set
+
+    /** La pantalla se apaga. Hay aparatos que no paran la app al apagarse y el vídeo seguía corriendo. */
+    fun onScreenOff() {
+        _player.value?.pause()
+    }
+
     fun onStop() {
         playbackVisible = false
+        if (_player.value != null) startPaused = true
         subtitleCoordinator.onPlaybackStopped()
         sleepTimerControl.reset()
         playerGeneration++
@@ -980,7 +1006,7 @@ class PlayerViewModel @Inject constructor(
             player.prepare()
             trace("player_prepared")
         }
-        player.playWhenReady = !spanishOnly || sourceFailover.spanishChecked
+        player.playWhenReady = !startPaused && (!spanishOnly || sourceFailover.spanishChecked)
     }
 
     /**
@@ -1231,7 +1257,7 @@ class PlayerViewModel @Inject constructor(
                         playbackRetries++
                         if (wait == 0L) {
                             player.prepare()
-                            player.playWhenReady = !spanishOnly || sourceFailover.spanishChecked
+                            player.playWhenReady = !startPaused && (!spanishOnly || sourceFailover.spanishChecked)
                         } else {
                             _notice.value = texts.get(StringsR.string.player_reconnecting)
                             viewModelScope.launch {
@@ -1256,7 +1282,7 @@ class PlayerViewModel @Inject constructor(
                 }
 
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                    if (!playWhenReady) scrobble(ScrobbleAction.PAUSE)
+                    if (playWhenReady) startPaused = false else scrobble(ScrobbleAction.PAUSE)
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
@@ -1289,7 +1315,7 @@ class PlayerViewModel @Inject constructor(
             earlyPreparationPending = player
             player.playWhenReady = false
         } else {
-            player.playWhenReady = !spanishOnly
+            player.playWhenReady = !spanishOnly && !startPaused
             player.prepare()
             trace("player_prepared")
         }

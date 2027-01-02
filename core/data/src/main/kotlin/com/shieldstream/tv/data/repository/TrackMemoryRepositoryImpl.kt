@@ -43,6 +43,17 @@ class TrackMemoryRepositoryImpl @Inject constructor(
         }.apply()
     }
 
+    override fun subtitleOffset(mediaKey: String, signature: String): Long {
+        // Uno por serie: el último que se ajustó, con la clase de vídeo y de subtítulo a la que corresponde.
+        val saved = prefs().getString(key("off", mediaKey), null) ?: return 0L
+        if (saved.substringAfter(' ', "") != signature) return 0L
+        return saved.substringBefore(' ').toLongOrNull() ?: 0L
+    }
+
+    override fun saveSubtitleOffset(mediaKey: String, signature: String, offsetMs: Long) {
+        prefs().edit().putString(key("off", mediaKey), "$offsetMs $signature").apply()
+    }
+
     override fun ratingAsked(mediaKey: String): Boolean = prefs().getBoolean(key("rated", mediaKey), false)
 
     override fun saveRatingAsked(mediaKey: String) {

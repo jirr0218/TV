@@ -85,6 +85,7 @@ class DetailsViewModel @Inject constructor(
     private var addonWaitJob: Job? = null
     private var addonsPending = false
     private var addonWaitOver = false
+    private var longWaitOver = false
     private var episodesJob: Job? = null
     private var ratingsJob: Job? = null
     private var pendingFromStart = false
@@ -671,7 +672,16 @@ class DetailsViewModel @Inject constructor(
         addonWaitJob?.cancel()
         addonsPending = false
         addonWaitOver = false
+        longWaitOver = false
         updateContent { it.copy(sources = SourcesState.Loading) }
+        addonWaitJob = viewModelScope.launch {
+            delay(ADDON_WAIT_MS)
+            addonWaitOver = true
+            tryStartPendingPlayback()
+            delay(SPANISH_EXTRA_WAIT_MS)
+            longWaitOver = true
+            tryStartPendingPlayback()
+        }
         var sourcesLogged = false
         sourcesJob = viewModelScope.launch {
             val spanishFirst = settings.spanishFirst.first()
@@ -749,29 +759,37 @@ class DetailsViewModel @Inject constructor(
 
     /**
      * Con tres fuentes listas ya se puede empezar, pero los addons suelen tardar más que Torrentio y su fuente, aunque
-     * fuera mejor, nunca llegaba a tiempo. Se les da un margen corto, salvo que se siga con la fuente de la otra vez.
+     * fuera mejor, nunca llegaba a tiempo. Se les da un margen corto, contado desde que se empezó a buscar, salvo que
+     * ya esté la fuente con la que se iba a seguir.
      */
-    private fun waitForAddons(c: DetailsUiState.Content, ready: SourcesState.Ready): Boolean {
-        if (!addonsPending || addonWaitOver) return false
-        val key = downloadKey(c, c.selectedEpisode?.takeIf { c.isSeries })
-        val savedId = key?.let { watchProgress.get(it)?.sourceId }
-        if (savedId != null && ready.sources.any { it.id == savedId }) return false
-        if (addonWaitJob?.isActive != true) {
-            addonWaitJob = viewModelScope.launch {
-                delay(ADDON_WAIT_MS)
-                addonWaitOver = true
-                tryStartPendingPlayback()
-            }
-        }
-        return true
+    private fun waitForAddons(c: DetailsUiState.Content, ready: SourcesState.Ready): Boolean =
+        addonsPending && !addonWaitOver && !hasKnownSource(c, ready)
+
+    /** Ya ha llegado la fuente de la otra vez o, en una serie, una como la del capítulo anterior: no hay que esperar más. */
+    private fun hasKnownSource(c: DetailsUiState.Content, ready: SourcesState.Ready): Boolean {
+        val savedId = downloadKey(c, c.selectedEpisode?.takeIf { c.isSeries })?.let { watchProgress.get(it)?.sourceId }
+        if (savedId != null && ready.sources.any { it.id == savedId }) return true
+        if (!c.isSeries) return false
+        val signature = trackMemory?.source(seriesKey(c)) ?: return false
+        return c.eligibleSources(ready.sources).any { it.isCached && com.shieldstream.tv.model.SourceMemory.matches(it, signature) }
     }
+
+    private fun seriesKey(c: DetailsUiState.Content): String =
+        c.details.item.let { it.imdbId ?: "${it.type.name}:${it.title}" }
 
     private fun tryStartPendingPlayback() {
         val c = content() ?: return
         if (!c.pendingPlay || !detailsLoaded) return
         val ready = c.sources as? SourcesState.Ready ?: return
-        val enoughCached = c.eligibleSources(ready.sources).count { it.isCached } >= MIN_CACHED_TO_START
-        if (!enoughCached && ready.pending.isNotEmpty()) return
+        if (ready.pending.isNotEmpty() && !hasKnownSource(c, ready)) {
+            val cached = c.eligibleSources(ready.sources).filter { it.isCached }
+            // Hay títulos (mucho anime) con solo una o dos fuentes listas: se esperaba a que acabaran todos los
+            // buscadores, hasta 25 s. Pasado el margen basta con una; si falta el castellano, se espera un poco más.
+            val enough = cached.size >= MIN_CACHED_TO_START ||
+                (addonWaitOver && cached.isNotEmpty() &&
+                    (longWaitOver || !c.spanishFirst || cached.any { it.advertisesSpanishAudio }))
+            if (!enough) return
+        }
         if (waitForAddons(c, ready)) return
         updateContent { it.copy(pendingPlay = false) }
         startPlayback(ready.sources, startIndex = 0, fromStart = pendingFromStart)
@@ -797,7 +815,7 @@ class DetailsViewModel @Inject constructor(
         val ordered = if (savedIndex > 0) {
             listOf(sorted[savedIndex]) + sorted.filterIndexed { index, _ -> index != savedIndex }
         } else if (savedIndex < 0 && episode != null && startIndex == 0) {
-            val showKey = item.imdbId ?: "${item.type.name}:${item.title}"
+            val showKey = seriesKey(c)
             com.shieldstream.tv.model.SourceMemory.prefer(sorted, trackMemory?.source(showKey)) { it.resolveUrl != null || it.isCached }
         } else {
             sorted
@@ -943,5 +961,6 @@ class DetailsViewModel @Inject constructor(
         const val MAX_QUEUE = 30
         const val MIN_CACHED_TO_START = 3
         const val ADDON_WAIT_MS = 8_000L
+        const val SPANISH_EXTRA_WAIT_MS = 4_000L
     }
 }

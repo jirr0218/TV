@@ -410,6 +410,26 @@ class DetailsViewModelTest {
         )
     }
 
+    @Test
+    fun `one ready source is enough after a short wait`() = runTest {
+        val item = CatalogItem("42", "tt42", MediaType.TV, "Show", "", null, null, 2020, null)
+        val episode = Episode(1, 1, "First", "", null, 24)
+        val catalog = mockk<CatalogRepository>()
+        coEvery { catalog.getDetails(item) } returns CatalogDetails(item = item)
+        coEvery { catalog.getEpisodes(item, 1) } returns listOf(episode)
+        every { catalog.getStreams(item, any()) } returns flow {
+            emit(StreamResults(sources = listOf(source(episode)), pending = setOf("Nyaa")))
+            awaitCancellation()
+        }
+        val holder = SelectedContentHolder().apply { selectItem(item, EpisodeTarget(1, 1), playImmediately = true) }
+
+        viewModel(catalog, holder)
+        mainDispatcher.dispatcher.scheduler.advanceTimeBy(7_000)
+        assertNull(holder.playback.value)
+        mainDispatcher.dispatcher.scheduler.advanceTimeBy(2_000)
+        assertEquals(1, holder.playback.value?.media?.episode)
+    }
+
     private fun viewModel(
         catalog: CatalogRepository,
         holder: SelectedContentHolder,

@@ -5,6 +5,12 @@
 - **Mejor imagen a igual resolución:** «Reproducir» tiene en cuenta el tipo de copia (REMUX, BluRay, WEB-DL, WEBRip,
   HDTV). En 4K, un REMUX cuenta como un BluRay, para evitar tirones.
 - **Tamaño:** hasta 1080p, entre copias iguales se elige la más grande antes que la que tiene más semillas.
+- **Empieza antes:** con pocas fuentes (mucho anime) ya no se espera a todos los buscadores, y en una serie se sigue
+  enseguida con una fuente como la del capítulo anterior.
+- **Omitir y Siguiente episodio:** ya no tapan la barra, y en los créditos OK es pausa; ▲ marca el botón y OK lo pulsa.
+- **Subtítulos descargados:** el ajuste a mano se recuerda para los siguientes capítulos de la serie.
+- **Al encender la tele,** el vídeo que estaba puesto se queda en pausa.
+- **Trakt:** el inicio de sesión usa la dirección nueva, obligatoria desde febrero de 2027.
 
 ## [1.0.15] - Bambi
 

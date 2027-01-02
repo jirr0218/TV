@@ -26,6 +26,11 @@ interface TrackMemoryRepository {
     /** null lo olvida (se eligió una pista del vídeo o se apagaron los subtítulos). */
     fun saveExternalSubtitle(mediaKey: String, signature: String?) {}
 
+    /** Desfase puesto a mano a un subtítulo externo, para [signature] (misma clase de vídeo y de subtítulo); 0 si no hay. */
+    fun subtitleOffset(mediaKey: String, signature: String): Long = 0L
+
+    fun saveSubtitleOffset(mediaKey: String, signature: String, offsetMs: Long) {}
+
     /** Ya se preguntó al terminar qué nota darle en Trakt (no se vuelve a preguntar). */
     fun ratingAsked(mediaKey: String): Boolean = false
 

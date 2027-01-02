@@ -217,7 +217,7 @@
     <string name="settings_ok_opens_the_list_turn_bambi_on">OK abre la lista: activa Bambi y vuelve con Atrás.</string>
     <string name="settings_press_install_in_android_s_window">Pulsa \"Instalar\" en la ventana de Android.</string>
     <string name="settings_couldn_t_reach_trakt">No se pudo contactar con Trakt.</string>
-    <string name="settings_you_declined_access_on_trakt">Has rechazado el acceso en Trakt.</string>
+    <string name="settings_you_declined_access_on_trakt">Trakt no ha dejado entrar a esta cuenta. Si no lo has rechazado tú, quien mantiene esta app tiene que invitarla antes en Trakt.</string>
     <string name="settings_type_the_key_first">Escribe la clave primero</string>
     <string name="settings_trakt_connected_as">Conectado como @%1$s</string>
     <string name="settings_trakt_sync_explanation">Lo que ya habías visto en esta Shield se sube a Trakt, y a partir de ahora \"Seguir viendo\" va sincronizado entre tus Shields.</string>

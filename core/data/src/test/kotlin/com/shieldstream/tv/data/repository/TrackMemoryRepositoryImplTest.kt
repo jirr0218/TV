@@ -58,4 +58,14 @@ class TrackMemoryRepositoryImplTest {
 
         assertEquals(TrackMemoryRepository.SUBTITLES_OFF, repository.subtitle("tt1"))
     }
+
+    @Test
+    fun `a manual subtitle offset is kept only for the same kind of video and subtitle`() {
+        val repository = repository()
+        repository.saveSubtitleOffset("tt1", "ntb|FHD_1080|Torrentio#es|x|y z", -1_500L)
+
+        assertEquals(-1_500L, repository.subtitleOffset("tt1", "ntb|FHD_1080|Torrentio#es|x|y z"))
+        assertEquals(0L, repository.subtitleOffset("tt1", "flux|FHD_1080|Torrentio#es|x|y z"))
+        assertEquals(0L, repository.subtitleOffset("tt2", "ntb|FHD_1080|Torrentio#es|x|y z"))
+    }
 }
